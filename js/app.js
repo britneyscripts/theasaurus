@@ -1,6 +1,6 @@
 /**
- * Main Controller & Event Dispatcher for Theasaurus (Project Tea-Saurus ☕🦕)
- * Handles tab navigation, UI updates, practice sessions, speech audio triggers, and ingestion.
+ * Main Controller & Event Dispatcher for Theasaurus V2 (Project Tea-Saurus ☕🦕)
+ * Handles tab navigation, UI updates, Settings, 1-Click Word Bank capture, and practice sessions.
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -8,63 +8,32 @@ document.addEventListener("DOMContentLoaded", () => {
   updateDashboardStats();
   renderDashboardCards();
   populateDropdowns();
+  loadSettingsUI();
 
-  // Selected speed rate for Speech Synthesis
   let currentAudioRate = 1.0;
 
   function escapeRegExp(string) {
     return (string || "").replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  // Populate dropdown selectors across tabs.
-  // IMPORTANT: the Cloze selector must NEVER show the target_phrase -- that's the answer
-  // to the fill-in-the-blank exercise directly below it. It gets a neutral "Card N" label
-  // instead. Production & Shadowing selectors DO show the word, since those modes require
-  // you to already know the target word (you're producing/pronouncing it, not guessing it).
-  function populateDropdowns() {
-    const cards = window.StorageEngine.getCards();
+  // Handle live card enrichment callback
+  window.onCardEnriched = function (card) {
+    updateDashboardStats();
+    renderDashboardCards();
+    populateDropdowns();
+  };
 
-    const clozeSelect = document.getElementById("cloze-card-select");
-    const prodSelect = document.getElementById("prod-card-select");
-    const shadowingSelect = document.getElementById("shadowing-card-select");
+  function loadSettingsUI() {
+    const settings = window.AppServices.getSettings();
+    const keyInput = document.getElementById("setting-gemini-key");
+    const modelInput = document.getElementById("setting-gemini-model");
 
-    if (!clozeSelect || !prodSelect || !shadowingSelect) return;
-
-    let clozeOptionsHtml = "";
-    let revealedOptionsHtml = "";
-    cards.forEach((c, index) => {
-      clozeOptionsHtml += `<option value="${c.id}">Card ${index + 1} — ${c.category} (Box ${c.box_level})</option>`;
-      revealedOptionsHtml += `<option value="${c.id}">${c.target_phrase} (Box ${c.box_level} - ${c.category})</option>`;
-    });
-
-    clozeSelect.innerHTML = clozeOptionsHtml;
-    prodSelect.innerHTML = revealedOptionsHtml;
-    shadowingSelect.innerHTML = revealedOptionsHtml;
+    if (keyInput) keyInput.value = settings.apiKey || "";
+    if (modelInput) modelInput.value = settings.model || "gemini-3.6-flash";
   }
 
   // -------------------------------------------------------------
-  // TOAST NOTIFICATIONS (lightweight, non-blocking confirmation --
-  // used instead of alert() so resets/imports give visible feedback
-  // without interrupting the flow)
-  // -------------------------------------------------------------
-  window.showToast = function showToast(message) {
-    let toast = document.getElementById("app-toast");
-    if (!toast) {
-      toast = document.createElement("div");
-      toast.id = "app-toast";
-      toast.className = "app-toast";
-      document.body.appendChild(toast);
-    }
-    toast.textContent = message;
-    toast.classList.add("show");
-    clearTimeout(toast._hideTimer);
-    toast._hideTimer = setTimeout(() => {
-      toast.classList.remove("show");
-    }, 2600);
-  }
-
-  // -------------------------------------------------------------
-  // NAVIGATION TAB SWITCHER
+  // TAB NAVIGATION SWITCHER
   // -------------------------------------------------------------
   const navTabs = document.querySelectorAll(".nav-tab");
   const tabContents = document.querySelectorAll(".tab-content");
@@ -81,7 +50,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
       populateDropdowns();
 
-      // Tab specific initializations
       if (targetTabId === "cloze-tab") {
         initClozeSession();
       } else if (targetTabId === "production-tab") {
@@ -92,6 +60,26 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  function populateDropdowns() {
+    const cards = window.StorageEngine.getCards();
+
+    const clozeSelect = document.getElementById("cloze-card-select");
+    const prodSelect = document.getElementById("prod-card-select");
+    const shadowingSelect = document.getElementById("shadowing-card-select");
+
+    if (!clozeSelect || !prodSelect || !shadowingSelect) return;
+
+    let optionsHtml = "";
+    cards.forEach((c) => {
+      const word = c.word || c.target_phrase;
+      optionsHtml += `<option value="${c.id}">${word} (Box ${c.box_level} - ${c.category})</option>`;
+    });
+
+    clozeSelect.innerHTML = optionsHtml;
+    prodSelect.innerHTML = optionsHtml;
+    shadowingSelect.innerHTML = optionsHtml;
+  }
+
   // -------------------------------------------------------------
   // DASHBOARD & CARDS RENDERER
   // -------------------------------------------------------------
@@ -101,7 +89,6 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("stat-due").textContent = stats.due;
     document.getElementById("stat-mastered").textContent = stats.mastered;
 
-    // Calculate percentage widths for Leitner box distribution bar
     const max = Math.max(1, stats.total);
     document.getElementById("bar-b1").style.width = `${(stats.box1 / max) * 100}%`;
     document.getElementById("bar-b2").style.width = `${(stats.box2 / max) * 100}%`;
@@ -127,6 +114,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     filteredCards.forEach((card) => {
+      const word = card.word || card.target_phrase;
+      const sentenceCount = (card.sentences || []).length;
+      const sampleSentence = card.sentences && card.sentences[0] ? card.sentences[0].text : (card.personal_context || "No sentence yet");
+
       const cardEl = document.createElement("div");
       cardEl.className = "vocab-card";
       cardEl.innerHTML = `
@@ -136,21 +127,25 @@ document.addEventListener("DOMContentLoaded", () => {
             <span class="box-badge">Box ${card.box_level} ${card.mastery_status === "MASTERED" ? "⭐" : ""}</span>
           </div>
           <div style="margin-bottom: 0.5rem;">
-            <span class="vocab-phrase">${card.target_phrase}</span>
+            <span class="vocab-phrase">${word}</span>
             <span class="vocab-ipa">${card.ipa || ""}</span>
           </div>
-          <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1rem;">${card.definition || ""}</p>
-          <div style="font-size: 0.95rem; font-style: italic; color: var(--text-primary); background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: var(--radius-sm);">
-            "${card.context_sentence || ""}"
+          <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 0.75rem;">${card.definition || ""}</p>
+          
+          ${card.personal_context ? `<div style="font-size: 0.8rem; color: var(--tea-amber-bright); margin-bottom: 0.5rem;">📌 Personal Note: "${card.personal_context}"</div>` : ''}
+
+          <div style="font-size: 0.9rem; font-style: italic; color: var(--text-primary); background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: var(--radius-sm);">
+            "${sampleSentence}"
+            <span style="display: block; font-size: 0.75rem; color: var(--saurus-emerald-bright); margin-top: 0.2rem;">Practice Pool: ${sentenceCount} sentences</span>
           </div>
         </div>
         <div style="margin-top: 1rem; display: flex; justify-content: space-between; align-items: center;">
-          <button class="btn btn-secondary btn-speak-card" data-phrase="${card.target_phrase}" style="padding: 0.3rem 0.7rem; font-size: 0.85rem;">
+          <button class="btn btn-secondary btn-speak-card" data-phrase="${word}" style="padding: 0.3rem 0.7rem; font-size: 0.85rem;">
             🔊 Speak
           </button>
           <div style="display: flex; gap: 0.4rem;">
+            <button class="btn btn-secondary btn-regen-card" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" title="Regenerate Practice Sentences">🔄 Pool</button>
             <button class="btn btn-secondary btn-practice-cloze" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" title="Practice Cloze">⚡ Cloze</button>
-            <button class="btn btn-secondary btn-reset-card" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" title="Reset to Box 1">🔄 Reset</button>
             <button class="btn btn-secondary btn-delete-card" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem; color: #ef4444;" title="Delete Card">🗑️</button>
           </div>
         </div>
@@ -158,7 +153,6 @@ document.addEventListener("DOMContentLoaded", () => {
       container.appendChild(cardEl);
     });
 
-    // Attach button listeners to dashboard cards
     document.querySelectorAll(".btn-speak-card").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         const phrase = e.target.getAttribute("data-phrase");
@@ -178,15 +172,14 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    document.querySelectorAll(".btn-reset-card").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
+    document.querySelectorAll(".btn-regen-card").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
         const id = e.target.getAttribute("data-id");
-        const card = window.StorageEngine.getCardById(id);
-        window.StorageEngine.resetCardBox(id);
+        const btnEl = e.target;
+        btnEl.textContent = "⏳...";
+        await window.StorageEngine.regenerateCardSentences(id);
         updateDashboardStats();
         renderDashboardCards();
-        populateDropdowns();
-        showToast(`↺ "${card ? card.target_phrase : "Card"}" reset to Box 1 & mastery progress cleared.`);
       });
     });
 
@@ -205,26 +198,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("category-filter").addEventListener("change", renderDashboardCards);
 
-  document.getElementById("btn-dedupe-cards").addEventListener("click", () => {
-    const result = window.StorageEngine.dedupeCards();
-    updateDashboardStats();
-    renderDashboardCards();
-    populateDropdowns();
-
-    if (result.removedCount === 0) {
-      showToast("✅ No duplicate words found.");
-    } else {
-      showToast(`🧹 Removed ${result.removedCount} duplicate card(s), kept the best copy of each word.`);
-    }
-  });
-
   document.getElementById("btn-reset-db").addEventListener("click", () => {
-    if (confirm("Reset database back to the default seed deck? This deletes any cards you've ingested.")) {
+    if (confirm("Reset database back to the default seed deck?")) {
       window.StorageEngine.resetToDefault();
       updateDashboardStats();
       renderDashboardCards();
       populateDropdowns();
-      showToast("🔄 Database reset to default seed deck.");
+      alert("Database reset to default seed cards!");
     }
   });
 
@@ -253,13 +233,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const boxBadge = document.getElementById("cloze-box");
     const userInput = document.getElementById("cloze-user-input");
     const feedbackBox = document.getElementById("cloze-feedback-box");
-    const hintBox = document.getElementById("cloze-hint-box");
     const nextBtn = document.getElementById("btn-next-cloze");
     const selectEl = document.getElementById("cloze-card-select");
 
     feedbackBox.style.display = "none";
     feedbackBox.className = "feedback-box";
-    hintBox.style.display = "none";
     nextBtn.style.display = "none";
     userInput.value = "";
     userInput.disabled = false;
@@ -275,16 +253,22 @@ document.addEventListener("DOMContentLoaded", () => {
     categoryBadge.textContent = card.category;
     boxBadge.textContent = `Box ${card.box_level}`;
 
-    // GUARANTEED Cloze Blank Masking (prevents target phrase from being hardcoded visible)
-    let clozeHtml = "";
-    if (card.cloze_template && card.cloze_template.includes("{target}")) {
-      clozeHtml = card.cloze_template.replace("{target}", `<span class="cloze-blank">_______</span>`);
+    const word = card.word || card.target_phrase;
+
+    // Pick a practice sentence from practice pool (never personal_context)
+    let selectedSentence = "";
+    if (card.sentences && card.sentences.length > 0) {
+      const randomIndex = Math.floor(Math.random() * card.sentences.length);
+      selectedSentence = card.sentences[randomIndex].text;
     } else {
-      const regex = new RegExp(escapeRegExp(card.target_phrase), "gi");
-      clozeHtml = card.context_sentence.replace(regex, `<span class="cloze-blank">_______</span>`);
+      selectedSentence = `The team will ${word} this technical initiative in the upcoming sprint.`;
     }
 
+    // Mask target word dynamically
+    const regex = new RegExp(escapeRegExp(word), "gi");
+    const clozeHtml = selectedSentence.replace(regex, `<span class="cloze-blank">_______</span>`);
     sentenceDisplay.innerHTML = clozeHtml;
+    sentenceDisplay.setAttribute("data-full-sentence", selectedSentence);
   }
 
   document.getElementById("cloze-card-select").addEventListener("change", (e) => {
@@ -303,7 +287,6 @@ document.addEventListener("DOMContentLoaded", () => {
       window.PracticeEngine.currentCard = updated;
       updateDashboardStats();
       renderClozeCard(updated);
-      showToast(`↺ Current card reset to Box 1 & mastery progress cleared.`);
     }
   });
 
@@ -322,38 +305,20 @@ document.addEventListener("DOMContentLoaded", () => {
     updateDashboardStats();
   });
 
-  // NOTE: this used to call alert(), which browsers silently mute after the user dismisses
-  // a couple of dialogs (or checks "prevent this page from creating additional dialogs") --
-  // so it would look like the button just did nothing. It's now an inline toggle box instead,
-  // which can't be silently suppressed the same way.
   document.getElementById("btn-cloze-hint").addEventListener("click", () => {
     const card = window.PracticeEngine.currentCard;
-    const hintBox = document.getElementById("cloze-hint-box");
-
-    if (!card) {
-      showToast("No active card loaded -- pick one from the card selector above.");
-      return;
+    const word = card ? (card.word || card.target_phrase) : "";
+    if (card && card.c1_synonyms && card.c1_synonyms.length > 0) {
+      alert(`💡 C1 Synonym Hints: ${card.c1_synonyms.join(", ")}\nPhonetics: ${card.ipa || ""}`);
+    } else if (card) {
+      alert(`💡 Hint: First letter "${word.charAt(0)}"\nPhonetics: ${card.ipa || ""}`);
     }
-
-    // Second click on an already-open hint hides it again
-    if (hintBox.style.display === "block") {
-      hintBox.style.display = "none";
-      return;
-    }
-
-    const synonymText = card.c1_synonyms && card.c1_synonyms.length > 0
-      ? card.c1_synonyms.join(", ")
-      : `starts with "${(card.target_phrase || "?").charAt(0)}"`;
-
-    hintBox.innerHTML = `💡 <strong>C1 Synonym Hints:</strong> ${synonymText}<br>🔊 <strong>Phonetics:</strong> ${card.ipa || "n/a"}`;
-    hintBox.style.display = "block";
   });
 
   document.getElementById("btn-speak-cloze").addEventListener("click", () => {
-    const card = window.PracticeEngine.currentCard;
-    if (card) {
-      window.AppServices.speakBritish(card.context_sentence, currentAudioRate);
-    }
+    const sentenceDisplay = document.getElementById("cloze-sentence-display");
+    const fullSentence = sentenceDisplay.getAttribute("data-full-sentence") || sentenceDisplay.textContent;
+    window.AppServices.speakBritish(fullSentence, currentAudioRate);
   });
 
   document.getElementById("btn-next-cloze").addEventListener("click", () => {
@@ -390,13 +355,12 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    const word = card.word || card.target_phrase;
+
     if (selectEl) selectEl.value = card.id;
     categoryBadge.textContent = card.category;
-    const prodProgress = Math.min((card.production_success_log || []).length, 3);
-    streakBadge.textContent = card.mastery_status === "MASTERED"
-      ? "⭐ MASTERED"
-      : `Mastery Progress: ${prodProgress} / 3 spaced days`;
-    phraseDisplay.textContent = `Target Idiom: ${card.target_phrase} ${card.ipa || ""}`;
+    streakBadge.textContent = `Streak: ${card.success_streak || 0} / 3`;
+    phraseDisplay.textContent = `Target Idiom: ${word} ${card.ipa || ""}`;
     defDisplay.textContent = `Definition: ${card.definition || ""}`;
   }
 
@@ -449,9 +413,12 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderShadowingStudioCard(card) {
-    document.getElementById("shadowing-word").textContent = card.target_phrase;
+    const word = card.word || card.target_phrase;
+    const sampleSentence = card.sentences && card.sentences[0] ? card.sentences[0].text : (card.personal_context || word);
+
+    document.getElementById("shadowing-word").textContent = word;
     document.getElementById("shadowing-ipa").textContent = card.ipa || "/.../";
-    document.getElementById("shadowing-sentence").textContent = `"${card.context_sentence}"`;
+    document.getElementById("shadowing-sentence").textContent = `"${sampleSentence}"`;
   }
 
   document.getElementById("shadowing-card-select").addEventListener("change", (e) => {
@@ -482,7 +449,7 @@ document.addEventListener("DOMContentLoaded", () => {
         micStatus.style.display = "flex";
       },
       (err) => {
-        showToast("🎙️ Microphone permission denied or unavailable: " + err.message);
+        alert("Microphone permission denied or Web Audio unavailable: " + err.message);
       }
     );
   });
@@ -549,7 +516,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Helper to show inline ingestion success banner with card details & dictionary preview
   function showIngestionSuccessBanner(card) {
     const banner = document.getElementById("ingestion-feedback-banner");
     const phraseEl = document.getElementById("ingest-banner-phrase");
@@ -557,47 +523,43 @@ document.addEventListener("DOMContentLoaded", () => {
     const defEl = document.getElementById("ingest-banner-def");
     const sentenceEl = document.getElementById("ingest-banner-sentence");
 
-    phraseEl.textContent = card.target_phrase;
+    const word = card.word || card.target_phrase;
+    const sampleSentence = card.sentences && card.sentences[0] ? card.sentences[0].text : (card.personal_context || word);
+
+    phraseEl.textContent = word;
     ipaEl.textContent = card.ipa || "";
-    defEl.textContent = `📖 Definition: ${card.definition || "Added to Leitner Box 1"}`;
-    sentenceEl.textContent = `"${card.context_sentence}"`;
+    defEl.textContent = `📖 Definition: ${card.definition || "Added to Word Bank & Leitner Box 1"}`;
+    sentenceEl.textContent = `"${sampleSentence}"`;
 
     banner.style.display = "block";
     banner.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   // -------------------------------------------------------------
-  // TAB 6: UNIVERSAL INGESTION HUB HANDLERS
+  // TAB 6: INGESTION HUB HANDLERS (V2 1-CLICK WORD BANK & CLIPPINGS)
   // -------------------------------------------------------------
-  // Every ingest*() call now returns { status, card, message } instead of a raw card/null.
-  // This one helper renders the right outcome for all of them: on success it shows the
-  // banner and clears the form; on DUPLICATE / MISSING_TARGET_IN_TEXT / INVALID_INPUT it
-  // shows exactly why nothing was created instead of failing silently.
-  function handleIngestionResult(result, fieldIdsToClear) {
-    if (result.status === "ADDED") {
-      showIngestionSuccessBanner(result.card);
-      fieldIdsToClear.forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.value = "";
-      });
-      updateDashboardStats();
-      renderDashboardCards();
-      populateDropdowns();
-    } else {
-      showToast(result.message);
-    }
-  }
-
   document.getElementById("btn-ingest-nyt").addEventListener("click", async () => {
     const btn = document.getElementById("btn-ingest-nyt");
     const text = document.getElementById("ingest-nyt-text").value;
     const phrase = document.getElementById("ingest-nyt-phrase").value;
 
-    btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition & Ingesting...";
+    if (!text || !phrase) {
+      alert("Please fill in both the sentence excerpt and the target phrase.");
+      return;
+    }
 
-    const result = await window.IngestionEngine.ingestNYTClipping(text, phrase);
-    handleIngestionResult(result, ["ingest-nyt-text", "ingest-nyt-phrase"]);
+    btn.disabled = true;
+    btn.textContent = "⏳ Ingesting Word & Enrichment...";
+
+    const card = await window.IngestionEngine.ingestNYTClipping(text, phrase);
+    if (card) {
+      showIngestionSuccessBanner(card);
+      document.getElementById("ingest-nyt-text").value = "";
+      document.getElementById("ingest-nyt-phrase").value = "";
+      updateDashboardStats();
+      renderDashboardCards();
+      populateDropdowns();
+    }
 
     btn.disabled = false;
     btn.textContent = "Ingest NYT Card";
@@ -609,11 +571,22 @@ document.addEventListener("DOMContentLoaded", () => {
     const phrase = document.getElementById("ingest-movie-phrase").value;
     const title = document.getElementById("ingest-movie-title").value || "Movie Script";
 
-    btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition...";
+    if (!text || !phrase) {
+      alert("Please fill in both the dialogue text and target phrase.");
+      return;
+    }
 
-    const result = await window.IngestionEngine.ingestMovieSubtitle(text, phrase, title);
-    handleIngestionResult(result, ["ingest-movie-text", "ingest-movie-phrase"]);
+    btn.disabled = true;
+
+    const card = await window.IngestionEngine.ingestMovieSubtitle(text, phrase, title);
+    if (card) {
+      showIngestionSuccessBanner(card);
+      document.getElementById("ingest-movie-text").value = "";
+      document.getElementById("ingest-movie-phrase").value = "";
+      updateDashboardStats();
+      renderDashboardCards();
+      populateDropdowns();
+    }
 
     btn.disabled = false;
     btn.textContent = "Ingest Movie Card";
@@ -625,101 +598,25 @@ document.addEventListener("DOMContentLoaded", () => {
     const phrase = document.getElementById("ingest-podcast-phrase").value;
     const name = document.getElementById("ingest-podcast-name").value || "Podcast";
 
-    btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition...";
-
-    const result = await window.IngestionEngine.ingestPodcastSnippet(text, phrase, name);
-    handleIngestionResult(result, ["ingest-podcast-text", "ingest-podcast-phrase"]);
-
-    btn.disabled = false;
-    btn.textContent = "Ingest Podcast Card";
-  });
-
-  document.getElementById("btn-ingest-aipm").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-aipm");
-    const text = document.getElementById("ingest-aipm-text").value;
-    const phrase = document.getElementById("ingest-aipm-phrase").value;
+    if (!text || !phrase) {
+      alert("Please fill in both the podcast transcript snippet and target idiom.");
+      return;
+    }
 
     btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition...";
 
-    const result = await window.IngestionEngine.ingestAIPMInterview(text, phrase);
-    handleIngestionResult(result, ["ingest-aipm-text", "ingest-aipm-phrase"]);
-
-    btn.disabled = false;
-    btn.textContent = "Ingest AI PM Card";
-  });
-
-  document.getElementById("btn-ingest-lyric").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-lyric");
-    const text = document.getElementById("ingest-lyric-text").value;
-    const phrase = document.getElementById("ingest-lyric-phrase").value;
-    const title = document.getElementById("ingest-lyric-title").value || "Song";
-
-    btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition...";
-
-    const result = await window.IngestionEngine.ingestSongLyric(text, phrase, title);
-    handleIngestionResult(result, ["ingest-lyric-text", "ingest-lyric-phrase"]);
-
-    btn.disabled = false;
-    btn.textContent = "Ingest Lyric Card";
-  });
-
-  document.getElementById("btn-ingest-error").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-error");
-    const wrong = document.getElementById("ingest-error-wrong").value;
-    const right = document.getElementById("ingest-error-right").value;
-    const phrase = document.getElementById("ingest-error-phrase").value;
-
-    btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition...";
-
-    const result = await window.IngestionEngine.ingestErrorLogManual(wrong, right, phrase);
-    handleIngestionResult(result, ["ingest-error-wrong", "ingest-error-right", "ingest-error-phrase"]);
-
-    btn.disabled = false;
-    btn.textContent = "Ingest Correction Card";
-  });
-
-  // Feedback Log File Sync (bulk import from 28_english_learning_feedback.md)
-  document.getElementById("btn-sync-feedback-log").addEventListener("click", () => {
-    document.getElementById("feedback-log-file-input").click();
-  });
-
-  document.getElementById("feedback-log-file-input").addEventListener("change", async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    const syncBtn = document.getElementById("btn-sync-feedback-log");
-    syncBtn.disabled = true;
-    syncBtn.textContent = "⏳ Parsing & Syncing...";
-
-    try {
-      const text = await file.text();
-      const result = await window.IngestionEngine.syncFeedbackLog(text);
-
-      if (result.totalParsed === 0) {
-        showToast("⚠️ No ❌/✅ correction blocks recognized in that file.");
-      } else {
-        showToast(`✅ Synced feedback log: ${result.added.length} new card(s) added, ${result.skipped.length} skipped (already imported or duplicate word).`);
-      }
-
-      if (result.added.length > 0) {
-        showIngestionSuccessBanner(result.added[result.added.length - 1]);
-      }
-
+    const card = await window.IngestionEngine.ingestPodcastSnippet(text, phrase, name);
+    if (card) {
+      showIngestionSuccessBanner(card);
+      document.getElementById("ingest-podcast-text").value = "";
+      document.getElementById("ingest-podcast-phrase").value = "";
       updateDashboardStats();
       renderDashboardCards();
       populateDropdowns();
-    } catch (err) {
-      console.error("Feedback log sync failed:", err);
-      showToast("❌ Couldn't read/parse that file.");
     }
 
-    syncBtn.disabled = false;
-    syncBtn.textContent = "📄 Select & Sync Feedback Log File";
-    e.target.value = ""; // allow re-selecting the same file later
+    btn.disabled = false;
+    btn.textContent = "Ingest Podcast Card";
   });
 
   document.getElementById("btn-ingest-drive").addEventListener("click", async () => {
@@ -727,13 +624,79 @@ document.addEventListener("DOMContentLoaded", () => {
     const text = document.getElementById("ingest-drive-text").value;
     const phrase = document.getElementById("ingest-drive-phrase").value;
 
-    btn.disabled = true;
-    btn.textContent = "⏳ Fetching Definition...";
+    if (!text || !phrase) {
+      alert("Please fill in both the journal excerpt and target phrase.");
+      return;
+    }
 
-    const result = await window.IngestionEngine.ingestGoogleDriveJournal(text, phrase);
-    handleIngestionResult(result, ["ingest-drive-text", "ingest-drive-phrase"]);
+    btn.disabled = true;
+
+    const card = await window.IngestionEngine.ingestGoogleDriveJournal(text, phrase);
+    if (card) {
+      showIngestionSuccessBanner(card);
+      document.getElementById("ingest-drive-text").value = "";
+      document.getElementById("ingest-drive-phrase").value = "";
+      updateDashboardStats();
+      renderDashboardCards();
+      populateDropdowns();
+    }
 
     btn.disabled = false;
     btn.textContent = "Ingest Journal Card";
+  });
+
+  // -------------------------------------------------------------
+  // TAB 7: SETTINGS TAB HANDLERS
+  // -------------------------------------------------------------
+  document.getElementById("btn-save-settings").addEventListener("click", () => {
+    const key = document.getElementById("setting-gemini-key").value.trim();
+    const model = document.getElementById("setting-gemini-model").value.trim() || "gemini-3.6-flash";
+
+    window.AppServices.saveSettings({ apiKey: key, model: model });
+
+    const banner = document.getElementById("settings-feedback-banner");
+    banner.style.display = "block";
+    banner.style.background = "rgba(16,185,129,0.15)";
+    banner.style.border = "1px solid rgba(16,185,129,0.4)";
+    banner.style.color = "#a7f3d0";
+    banner.textContent = "✅ Settings saved successfully!";
+  });
+
+  document.getElementById("btn-test-gemini").addEventListener("click", async () => {
+    const banner = document.getElementById("settings-feedback-banner");
+    banner.style.display = "block";
+    banner.style.background = "rgba(245,158,11,0.15)";
+    banner.style.border = "1px solid rgba(245,158,11,0.4)";
+    banner.style.color = "#fef08a";
+    banner.textContent = "⏳ Testing Gemini API connection...";
+
+    try {
+      const prompt = "Generate 1 test example sentence for the word 'innovate'.";
+      const schema = {
+        type: "object",
+        properties: {
+          sentences: {
+            type: "array",
+            items: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }
+          }
+        },
+        required: ["sentences"]
+      };
+
+      const result = await window.AppServices.callGeminiStructured(prompt, schema);
+      if (result && result.sentences && result.sentences.length > 0) {
+        banner.style.background = "rgba(16,185,129,0.15)";
+        banner.style.border = "1px solid rgba(16,185,129,0.4)";
+        banner.style.color = "#a7f3d0";
+        banner.textContent = `✨ Gemini API Success! Test Response: "${result.sentences[0].text}"`;
+      } else {
+        throw new Error("Empty response from Gemini.");
+      }
+    } catch (err) {
+      banner.style.background = "rgba(239,68,68,0.15)";
+      banner.style.border = "1px solid rgba(239,68,68,0.4)";
+      banner.style.color = "#fca5a5";
+      banner.textContent = `❌ Gemini API Test Failed: ${err.message}`;
+    }
   });
 });

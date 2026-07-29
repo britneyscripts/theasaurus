@@ -27,6 +27,7 @@
         <button class="nav-tab" data-tab="shadowing-tab">🎙️ Phonetics & Shadowing</button>
         <button class="nav-tab" data-tab="dictionary-tab">🔍 Synonym Explorer</button>
         <button class="nav-tab" data-tab="ingestion-tab">📥 Ingestion Hub</button>
+        <button class="nav-tab" data-tab="settings-tab">⚙️ Settings</button>
       </nav>
     </div>
   </header>
@@ -413,6 +414,40 @@
             </div>
           </div>
 
+        </div>
+      </div>
+    <!-- ========================================================= -->
+    <!-- TAB 7: Settings & Gemini Configuration -->
+    <!-- ========================================================= -->
+    <section id="settings-tab" class="tab-content">
+      <div class="glass-card" style="max-width: 700px; margin: 0 auto;">
+        <h2>⚙️ App Settings & Gemini AI Engine</h2>
+        <p style="color: var(--text-secondary); margin-bottom: 2rem;">
+          Configure your optional Google Gemini API key to enable structured C1/C2 sentence generation and AI PM tone evaluation. If no key is set, Theasaurus automatically uses Tier A free public APIs ($0 cost forever).
+        </p>
+
+        <div style="display: flex; flex-direction: column; gap: 1.5rem; background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+          <div>
+            <label style="display: block; font-weight: 600; color: var(--tea-amber-bright); margin-bottom: 0.5rem;">
+              🔑 Google Gemini API Key (Stored locally in your browser):
+            </label>
+            <input type="password" id="setting-gemini-key" class="text-input" style="width: 100%;" placeholder="AIzaSy..." autocomplete="off">
+          </div>
+
+          <div>
+            <label style="display: block; font-weight: 600; color: var(--saurus-emerald-bright); margin-bottom: 0.5rem;">
+              🤖 Gemini Model Name (User-editable):
+            </label>
+            <input type="text" id="setting-gemini-model" class="text-input" style="width: 100%;" value="gemini-3.6-flash" placeholder="gemini-3.6-flash">
+            <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-top: 0.3rem;">Default: gemini-3.6-flash. Edit here if Google updates model naming conventions.</span>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem;">
+            <button class="btn btn-primary" id="btn-save-settings">💾 Save Settings</button>
+            <button class="btn btn-emerald" id="btn-test-gemini">⚡ Test Gemini API Connection</button>
+          </div>
+
+          <div id="settings-feedback-banner" style="display: none; padding: 0.9rem; border-radius: var(--radius-sm); font-size: 0.95rem;"></div>
         </div>
       </div>
     </section>

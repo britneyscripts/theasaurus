@@ -1,31 +1,95 @@
 /**
- * Storage Engine for Theasaurus (Project Tea-Saurus ☕🦕)
- * Manages Leitner 5-Box persistence, review histories, card additions, and data export.
+ * Storage Engine for Theasaurus V2 (Project Tea-Saurus ☕🦕)
+ * Manages V2 Word Bank vs Practice Pool schema, Leitner 5-Box persistence, and automatic V1 schema migration.
  */
 
 const STORAGE_KEY = "theasaurus_cards_v1";
 
 window.StorageEngine = {
   /**
-   * Initializes and retrieves all stored cards, pre-seeding if empty.
+   * Initializes and retrieves all stored cards, running V1->V2 migration if needed.
    */
   getCards: function () {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
+      let cards = [];
       if (!raw) {
-        this.saveCards(window.SEED_CARDS || []);
-        return window.SEED_CARDS || [];
+        cards = this.normalizeV2Cards(window.SEED_CARDS || []);
+        this.saveCards(cards);
+        return cards;
       }
-      return JSON.parse(raw);
+      cards = JSON.parse(raw);
+      return this.migrateV1ToV2(cards);
     } catch (e) {
       console.error("Failed to load cards from LocalStorage:", e);
-      return window.SEED_CARDS || [];
+      return this.normalizeV2Cards(window.SEED_CARDS || []);
     }
   },
 
   /**
-   * Saves card collection to LocalStorage.
+   * Normalizes seed cards into V2 schema shape.
    */
+  normalizeV2Cards: function (seedCards) {
+    return seedCards.map((c) => ({
+      id: c.id || "word_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+      word: c.target_phrase || c.word || "Phrase",
+      target_phrase: c.target_phrase || c.word || "Phrase", // Backward compatibility alias
+      category: c.category || "General C1",
+      personal_context: c.context_sentence || c.personal_context || "",
+      card_type: c.card_type || "VOCAB",
+      ipa: c.ipa || "/.../",
+      definition: c.definition || "",
+      c1_synonyms: c.c1_synonyms || [],
+      sentences: c.sentences || (c.context_sentence ? [{ text: c.context_sentence, source: "seed" }] : []),
+      soft_hedging_contrast: c.soft_hedging_contrast || "",
+      executive_directness: c.executive_directness || "",
+      box_level: c.box_level || 1,
+      last_reviewed: c.last_reviewed || null,
+      next_review_due: c.next_review_due || new Date().toISOString(),
+      mastery_status: c.mastery_status || "LEARNING",
+      success_streak: c.success_streak || 0,
+      tags: c.tags || ["V2"]
+    }));
+  },
+
+  /**
+   * Automatically migrates V1 LocalStorage schema to V2 schema.
+   */
+  migrateV1ToV2: function (cards) {
+    let modified = false;
+    const migrated = cards.map((c) => {
+      if (!c.card_type || !c.sentences) {
+        modified = true;
+        return {
+          id: c.id,
+          word: c.target_phrase || c.word || "Phrase",
+          target_phrase: c.target_phrase || c.word || "Phrase",
+          category: c.category || "General C1",
+          personal_context: c.context_sentence || c.personal_context || "",
+          card_type: c.card_type || "VOCAB",
+          ipa: c.ipa || "/.../",
+          definition: c.definition || "",
+          c1_synonyms: c.c1_synonyms || [],
+          sentences: c.sentences || (c.context_sentence ? [{ text: c.context_sentence, source: "v1_migrated" }] : []),
+          soft_hedging_contrast: c.soft_hedging_contrast || "",
+          executive_directness: c.executive_directness || "",
+          box_level: c.box_level || 1,
+          last_reviewed: c.last_reviewed || null,
+          next_review_due: c.next_review_due || new Date().toISOString(),
+          mastery_status: c.mastery_status || "LEARNING",
+          success_streak: c.success_streak || 0,
+          tags: c.tags || ["V1_Migrated"]
+        };
+      }
+      return c;
+    });
+
+    if (modified) {
+      this.saveCards(migrated);
+    }
+    return migrated;
+  },
+
   saveCards: function (cards) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
@@ -34,17 +98,11 @@ window.StorageEngine = {
     }
   },
 
-  /**
-   * Retrieves a single card by ID.
-   */
   getCardById: function (id) {
     const cards = this.getCards();
     return cards.find((c) => c.id === id) || null;
   },
 
-  /**
-   * Updates an existing card by ID.
-   */
   updateCard: function (updatedCard) {
     const cards = this.getCards();
     const index = cards.findIndex((c) => c.id === updatedCard.id);
@@ -54,9 +112,6 @@ window.StorageEngine = {
     }
   },
 
-  /**
-   * Deletes a card by ID.
-   */
   deleteCard: function (id) {
     const cards = this.getCards();
     const filtered = cards.filter((c) => c.id !== id);
@@ -64,9 +119,6 @@ window.StorageEngine = {
     return filtered;
   },
 
-  /**
-   * Resets a specific card back to Leitner Box 1, including production mastery progress.
-   */
   resetCardBox: function (id) {
     const card = this.getCardById(id);
     if (card) {
@@ -75,116 +127,102 @@ window.StorageEngine = {
       card.mastery_status = "LEARNING";
       card.last_reviewed = null;
       card.next_review_due = new Date().toISOString();
-      card.production_success_log = [];
       this.updateCard(card);
     }
     return card;
   },
 
   /**
-   * Checks whether a card ingested from an external source (e.g. the feedback log file)
-   * has already been imported, so re-syncing the same file doesn't create duplicates.
+   * V2 1-Click Word Bank Entry Creation.
+   * Immediately saves the card, then kicks off non-blocking background sentence enrichment.
    */
-  cardExistsBySourceId: function (sourceId) {
-    if (!sourceId) return false;
+  addWordBankEntry: function (word, category = "General C1", personalContext = "") {
     const cards = this.getCards();
-    return cards.some((c) => c.source_id === sourceId);
-  },
+    const cleanWord = word.trim();
 
-  /**
-   * Adds a new card to the database (in Box 1).
-   */
-  addCard: function (newCardData) {
-    const cards = this.getCards();
+    // Check deduplication
+    const existing = cards.find(c => c.word.toLowerCase() === cleanWord.toLowerCase());
+    if (existing) {
+      return { card: existing, isDuplicate: true };
+    }
+
     const newCard = {
-      id: "custom_" + Date.now() + "_" + Math.floor(Math.random() * 10000),
-      source_id: newCardData.source_id || null,
-      target_phrase: newCardData.target_phrase || "New Phrase",
-      ipa: newCardData.ipa || "/.../",
-      category: newCardData.category || "Custom Ingestion",
-      definition: newCardData.definition || "User added vocabulary item.",
-      c1_synonyms: newCardData.c1_synonyms || [],
-      cloze_template: newCardData.cloze_template || "Sample sentence with {target}.",
-      context_sentence: newCardData.context_sentence || "Sample sentence with target.",
-      soft_hedging_contrast: newCardData.soft_hedging_contrast || "",
-      executive_directness: newCardData.executive_directness || "",
+      id: "word_" + Date.now(),
+      word: cleanWord,
+      target_phrase: cleanWord,
+      category: category || "General C1",
+      personal_context: personalContext || "",
+      card_type: "VOCAB",
+      ipa: "/.../",
+      definition: `Vocabulary entry for "${cleanWord}".`,
+      c1_synonyms: [],
+      sentences: [], // Populated non-blockingly
+      is_enriching: true,
       box_level: 1,
       last_reviewed: null,
       next_review_due: new Date().toISOString(),
       mastery_status: "LEARNING",
       success_streak: 0,
-      production_success_log: [],
-      tags: newCardData.tags || ["Custom"]
+      tags: ["WordBank"]
     };
+
     cards.unshift(newCard);
     this.saveCards(cards);
-    return newCard;
+
+    // Non-blocking background enrichment
+    setTimeout(async () => {
+      try {
+        const sentences = await window.AppServices.enrichWordSentences(cleanWord, category);
+        const dictEntry = await window.AppServices.fetchDictionaryEntry(cleanWord);
+        const synonyms = await window.AppServices.fetchSynonyms(cleanWord);
+
+        const cardToUpdate = this.getCardById(newCard.id);
+        if (cardToUpdate) {
+          cardToUpdate.sentences = sentences;
+          cardToUpdate.c1_synonyms = synonyms;
+          if (dictEntry) {
+            cardToUpdate.ipa = dictEntry.phonetic || (dictEntry.phonetics && dictEntry.phonetics[0] ? dictEntry.phonetics[0].text : cardToUpdate.ipa);
+            if (dictEntry.meanings && dictEntry.meanings[0] && dictEntry.meanings[0].definitions[0]) {
+              cardToUpdate.definition = dictEntry.meanings[0].definitions[0].definition;
+            }
+          }
+          cardToUpdate.is_enriching = false;
+          this.updateCard(cardToUpdate);
+
+          if (window.onCardEnriched) {
+            window.onCardEnriched(cardToUpdate);
+          }
+        }
+      } catch (e) {
+        console.warn("Background enrichment failed:", e);
+      }
+    }, 10);
+
+    return { card: newCard, isDuplicate: false };
   },
 
   /**
-   * Resets database back to default seed dataset.
+   * Manually regenerates practice sentences for an existing card.
    */
+  regenerateCardSentences: async function (id) {
+    const card = this.getCardById(id);
+    if (!card) return null;
+
+    card.is_enriching = true;
+    this.updateCard(card);
+
+    const sentences = await window.AppServices.enrichWordSentences(card.word, card.category);
+    card.sentences = sentences;
+    card.is_enriching = false;
+    this.updateCard(card);
+    return card;
+  },
+
   resetToDefault: function () {
     localStorage.removeItem(STORAGE_KEY);
     return this.getCards();
   },
 
-  /**
-   * Cleans up duplicate cards that share the same target phrase (trimmed, case-insensitive) --
-   * the mess left behind by ingestion/sync attempts before duplicate-checking existed. For each
-   * group of duplicates it keeps the single best card (MASTERED > higher box level > more
-   * progress made > the one with a real definition/IPA filled in) and deletes the rest.
-   * Returns { removedCount, remainingCount, removedPhrases }.
-   */
-  dedupeCards: function () {
-    const cards = this.getCards();
-    const groups = new Map();
-
-    cards.forEach((card) => {
-      const key = (card.target_phrase || "").trim().toLowerCase();
-      if (!key) return;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(card);
-    });
-
-    const keepIds = new Set();
-    const removedPhrases = [];
-
-    groups.forEach((group) => {
-      if (group.length === 1) {
-        keepIds.add(group[0].id);
-        return;
-      }
-      const sorted = [...group].sort((a, b) => {
-        const masteryScore = (c) => (c.mastery_status === "MASTERED" ? 1 : 0);
-        const progressScore = (c) => (c.production_success_log || []).length;
-        const qualityScore = (c) => (c.ipa && c.ipa !== "/.../" ? 1 : 0) + (c.definition ? 1 : 0);
-
-        return (
-          masteryScore(b) - masteryScore(a) ||
-          (b.box_level || 1) - (a.box_level || 1) ||
-          progressScore(b) - progressScore(a) ||
-          qualityScore(b) - qualityScore(a)
-        );
-      });
-
-      keepIds.add(sorted[0].id);
-      sorted.slice(1).forEach(() => removedPhrases.push(sorted[0].target_phrase));
-    });
-
-    const deduped = cards.filter((c) => keepIds.has(c.id));
-    this.saveCards(deduped);
-
-    return {
-      removedCount: cards.length - deduped.length,
-      remainingCount: deduped.length,
-      removedPhrases
-    };
-  },
-
-  /**
-   * Generates box level distribution count (Box 1-5 & Mastered).
-   */
   getStats: function () {
     const cards = this.getCards();
     const stats = {
@@ -200,10 +238,7 @@ window.StorageEngine = {
 
     const now = new Date();
     cards.forEach((c) => {
-      // Reaching Box 5 just means it's due for review less often (Leitner scheduling) --
-      // it does NOT by itself mean MASTERED. Per spec, mastery requires 3 spaced PRODUCTION
-      // successes (see spacedRepetition.recordProductionSuccess), so only trust that flag here.
-      if (c.mastery_status === "MASTERED") {
+      if (c.mastery_status === "MASTERED" || c.box_level >= 5) {
         stats.mastered++;
       }
       if (c.box_level >= 1 && c.box_level <= 5) {
