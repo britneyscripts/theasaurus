@@ -8,6 +8,7 @@ window.PracticeEngine = {
   currentQueue: [],
   currentIndex: 0,
   currentCard: null,
+  currentGrammarVariant: null, // { original_wrong, improved_correct, source } -- whichever variant is on screen right now
   activeMode: "CLOZE", // "CLOZE", "PRODUCTION", or "GRAMMAR"
 
   /**
@@ -18,12 +19,19 @@ window.PracticeEngine = {
 
     let allCards = window.StorageEngine.getCards();
     if (mode === "GRAMMAR") {
-      this.currentQueue = allCards.filter(c => c.card_type === "GRAMMAR");
+      // Now respects Leitner scheduling too -- previously showed every grammar card every
+      // time regardless of box_level/next_review_due, defeating the point of spaced review.
+      const dueGrammarCards = window.SpacedRepetition.getDueCards(categoryFilter, "GRAMMAR");
+      this.currentQueue = dueGrammarCards.length > 0
+        ? dueGrammarCards
+        : allCards.filter(c => c.card_type === "GRAMMAR");
     } else {
-      const dueCards = window.SpacedRepetition.getDueCards(categoryFilter);
+      // VOCAB queues (Cloze/Production) explicitly exclude GRAMMAR cards so they can't leak
+      // into a plain-word fill-in-the-blank exercise.
+      const dueCards = window.SpacedRepetition.getDueCards(categoryFilter, "VOCAB");
       this.currentQueue = dueCards.length > 0
         ? dueCards
-        : (categoryFilter === "ALL" ? allCards.filter(c => c.card_type !== "GRAMMAR") : allCards.filter(c => c.category === categoryFilter));
+        : (categoryFilter === "ALL" ? allCards.filter(c => c.card_type !== "GRAMMAR") : allCards.filter(c => c.category === categoryFilter && c.card_type !== "GRAMMAR"));
     }
 
     // Shuffle queue for active recall randomness
@@ -129,12 +137,16 @@ window.PracticeEngine = {
 
   /**
    * Evaluates user's rewrite of a Grammar Rule card in the 📝 Grammar Drills tab.
+   * Grades against whichever variant is actually on screen (this.currentGrammarVariant, set by
+   * renderGrammarCard) -- NOT always the card's static seed pair -- since the whole point of
+   * the rotating cache is that a fresh Gemini-generated sentence may be what's displayed.
    */
   evaluateGrammarRewrite: function (userInput) {
     if (!this.currentCard || !userInput) return { isCorrect: false, feedback: "Please enter your corrected sentence." };
 
+    const variant = this.currentGrammarVariant || { improved_correct: this.currentCard.improved_correct };
     const cleanInput = userInput.trim().toLowerCase();
-    const cleanAnswerKey = (this.currentCard.improved_correct || "").trim().toLowerCase();
+    const cleanAnswerKey = (variant.improved_correct || "").trim().toLowerCase();
 
     // Check key phrases / prepositions inside model correction
     const isExactMatch = cleanInput === cleanAnswerKey;
@@ -159,7 +171,8 @@ window.PracticeEngine = {
     return {
       isCorrect,
       feedback: feedbackText,
-      improvedCorrect: this.currentCard.improved_correct,
+      improvedCorrect: variant.improved_correct,
+      variantSource: variant.source || "seed",
       tips: this.currentCard.grammar_tips || [],
       card: updatedCard
     };

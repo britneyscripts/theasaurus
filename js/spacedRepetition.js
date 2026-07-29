@@ -79,12 +79,18 @@ window.SpacedRepetition = {
 
   /**
    * Returns list of cards that are currently due for review or in Box 1/2 learning queue.
+   * `cardTypeFilter` ("VOCAB" | "GRAMMAR") is optional -- Grammar Drills needs this too so it
+   * actually respects the Leitner box intervals instead of showing every grammar card every
+   * time regardless of schedule.
    */
-  getDueCards: function (categoryFilter) {
+  getDueCards: function (categoryFilter, cardTypeFilter) {
     const cards = window.StorageEngine.getCards();
     const now = new Date();
 
     return cards.filter((card) => {
+      if (cardTypeFilter && (card.card_type || "VOCAB") !== cardTypeFilter) {
+        return false;
+      }
       // Filter by category if specified
       if (categoryFilter && categoryFilter !== "ALL" && card.category !== categoryFilter) {
         return false;

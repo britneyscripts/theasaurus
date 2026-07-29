@@ -78,6 +78,10 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // IMPORTANT: the Cloze selector must NEVER show the word -- that's the answer to the
+  // fill-in-the-blank exercise directly below it. Production/Shadowing/Grammar selectors DO
+  // show identifying text, since those modes require already knowing the word/rule (you're
+  // producing or pronouncing it, or picking which rule to drill -- not guessing it).
   function populateDropdowns() {
     const cards = window.StorageEngine.getCards();
 
@@ -90,7 +94,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const grammarCards = cards.filter(c => c.card_type === "GRAMMAR");
 
     if (clozeSelect) {
-      clozeSelect.innerHTML = vocabCards.map(c => `<option value="${c.id}">${c.word || c.target_phrase} (Box ${c.box_level} - ${c.category})</option>`).join("");
+      clozeSelect.innerHTML = vocabCards.map((c, i) => `<option value="${c.id}">Card ${i + 1} — ${c.category} (Box ${c.box_level})</option>`).join("");
     }
     if (prodSelect) {
       prodSelect.innerHTML = vocabCards.map(c => `<option value="${c.id}">${c.word || c.target_phrase} (Box ${c.box_level} - ${c.category})</option>`).join("");
@@ -102,6 +106,27 @@ document.addEventListener("DOMContentLoaded", () => {
       grammarSelect.innerHTML = grammarCards.map(c => `<option value="${c.id}">${c.rule_title || c.word} (Box ${c.box_level} - ${c.grammar_category || "Grammar"})</option>`).join("");
     }
   }
+
+  // -------------------------------------------------------------
+  // TOAST NOTIFICATIONS (non-blocking, unlike alert()/confirm() which browsers silently
+  // mute after a couple of dismissals -- that muting is what made the Hint button and
+  // several ingestion errors look "broken" earlier in this project)
+  // -------------------------------------------------------------
+  window.showToast = function showToast(message) {
+    let toast = document.getElementById("app-toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "app-toast";
+      toast.className = "app-toast";
+      document.body.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toast._hideTimer);
+    toast._hideTimer = setTimeout(() => {
+      toast.classList.remove("show");
+    }, 2600);
+  };
 
   // -------------------------------------------------------------
   // DASHBOARD & CARDS RENDERER
@@ -215,16 +240,75 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // -------------------------------------------------------------
+  // 1-CLICK WORD BANK CAPTURE (the core V2 flow: word only required)
+  // -------------------------------------------------------------
+  const wordbankToggleBtn = document.getElementById("btn-wordbank-toggle-details");
+  const wordbankDetailsPanel = document.getElementById("wordbank-details-panel");
+  if (wordbankToggleBtn && wordbankDetailsPanel) {
+    wordbankToggleBtn.addEventListener("click", () => {
+      const isOpen = wordbankDetailsPanel.style.display === "flex";
+      wordbankDetailsPanel.style.display = isOpen ? "none" : "flex";
+    });
+  }
+
+  function submitWordBankEntry() {
+    const wordInput = document.getElementById("wordbank-new-word");
+    const categoryInput = document.getElementById("wordbank-new-category");
+    const contextInput = document.getElementById("wordbank-new-context");
+    const word = wordInput.value.trim();
+
+    if (!word) {
+      showToast("Type a word first -- that's the only thing required.");
+      return;
+    }
+
+    const result = window.StorageEngine.addWordBankEntry(word, categoryInput.value, contextInput.value.trim());
+
+    if (result.isDuplicate) {
+      showToast(`"${word}" is already in your deck (${result.card.category}, Box ${result.card.box_level}).`);
+    } else {
+      showToast(`✅ "${word}" added -- generating practice sentences in the background...`);
+      wordInput.value = "";
+      contextInput.value = "";
+    }
+
+    updateDashboardStats();
+    renderDashboardCards();
+    populateDropdowns();
+  }
+
+  const wordbankAddBtn = document.getElementById("btn-wordbank-add");
+  if (wordbankAddBtn) {
+    wordbankAddBtn.addEventListener("click", submitWordBankEntry);
+  }
+  const wordbankWordInput = document.getElementById("wordbank-new-word");
+  if (wordbankWordInput) {
+    wordbankWordInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitWordBankEntry();
+    });
+  }
+
   document.getElementById("category-filter").addEventListener("change", renderDashboardCards);
 
   document.getElementById("btn-reset-db").addEventListener("click", () => {
-    if (confirm("Reset database back to the default seed deck?")) {
+    if (confirm("Reset database back to the default seed deck? This deletes any cards you've ingested.")) {
       window.StorageEngine.resetToDefault();
       updateDashboardStats();
       renderDashboardCards();
       populateDropdowns();
-      alert("Database reset to default seed cards!");
+      showToast("🔄 Database reset to default seed deck.");
     }
+  });
+
+  document.getElementById("btn-dedupe-cards").addEventListener("click", () => {
+    const result = window.StorageEngine.dedupeCards();
+    updateDashboardStats();
+    renderDashboardCards();
+    populateDropdowns();
+    showToast(result.removedCount === 0
+      ? "✅ No duplicate words found."
+      : `🧹 Removed ${result.removedCount} duplicate card(s), kept the best copy of each word.`);
   });
 
   document.querySelectorAll(".speed-btn").forEach((btn) => {
@@ -249,11 +333,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const boxBadge = document.getElementById("cloze-box");
     const userInput = document.getElementById("cloze-user-input");
     const feedbackBox = document.getElementById("cloze-feedback-box");
+    const hintBox = document.getElementById("cloze-hint-box");
     const nextBtn = document.getElementById("btn-next-cloze");
     const selectEl = document.getElementById("cloze-card-select");
 
     feedbackBox.style.display = "none";
     feedbackBox.className = "feedback-box";
+    if (hintBox) hintBox.style.display = "none";
     nextBtn.style.display = "none";
     userInput.value = "";
     userInput.disabled = false;
@@ -319,14 +405,29 @@ document.addEventListener("DOMContentLoaded", () => {
     updateDashboardStats();
   });
 
+  // Inline toggle box instead of alert() -- alert() gets silently muted by the browser after
+  // a couple of dismissals, which made this look broken with no error shown.
   document.getElementById("btn-cloze-hint").addEventListener("click", () => {
     const card = window.PracticeEngine.currentCard;
-    const word = card ? (card.word || card.target_phrase) : "";
-    if (card && card.c1_synonyms && card.c1_synonyms.length > 0) {
-      alert(`💡 C1 Synonym Hints: ${card.c1_synonyms.join(", ")}\nPhonetics: ${card.ipa || ""}`);
-    } else if (card) {
-      alert(`💡 Hint: First letter "${word.charAt(0)}"\nPhonetics: ${card.ipa || ""}`);
+    const hintBox = document.getElementById("cloze-hint-box");
+
+    if (!card) {
+      showToast("No active card loaded -- pick one from the card selector above.");
+      return;
     }
+
+    if (hintBox.style.display === "block") {
+      hintBox.style.display = "none";
+      return;
+    }
+
+    const word = card.word || card.target_phrase || "?";
+    const synonymText = card.c1_synonyms && card.c1_synonyms.length > 0
+      ? card.c1_synonyms.join(", ")
+      : `starts with "${word.charAt(0)}"`;
+
+    hintBox.innerHTML = `💡 <strong>C1 Synonym Hints:</strong> ${synonymText}<br>🔊 <strong>Phonetics:</strong> ${card.ipa || "n/a"}`;
+    hintBox.style.display = "block";
   });
 
   document.getElementById("btn-speak-cloze").addEventListener("click", () => {
@@ -373,7 +474,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (selectEl) selectEl.value = card.id;
     categoryBadge.textContent = card.category;
-    streakBadge.textContent = `Streak: ${card.success_streak || 0} / 3`;
+    const prodProgress = Math.min((card.production_success_log || []).length, 3);
+    streakBadge.textContent = card.mastery_status === "MASTERED"
+      ? "⭐ MASTERED"
+      : `Mastery Progress: ${prodProgress} / 3 spaced days`;
     phraseDisplay.textContent = `Target Idiom: ${word} ${card.ipa || ""}`;
     defDisplay.textContent = `Definition: ${card.definition || ""}`;
   }
@@ -447,14 +551,23 @@ document.addEventListener("DOMContentLoaded", () => {
       ruleTitle.textContent = "🎉 All Grammar Drills complete!";
       wrongDisplay.textContent = "No more grammar rules due for review.";
       tipsList.innerHTML = "<li>Great job keeping your grammar error log clear!</li>";
+      window.PracticeEngine.currentGrammarVariant = null;
       return;
     }
 
+    // Pick which sentence pair to show: randomly from the seed pair + any Gemini-generated
+    // variants cached on this card, and store it so evaluateGrammarRewrite grades against the
+    // SAME variant that's actually on screen. Also kicks off a background top-up of the cache
+    // when running low (only if a Gemini key is configured).
+    const variant = window.StorageEngine.pickGrammarPracticeVariant(card.id) ||
+      { original_wrong: card.original_wrong, improved_correct: card.improved_correct, source: "seed" };
+    window.PracticeEngine.currentGrammarVariant = variant;
+
     if (selectEl) selectEl.value = card.id;
     categoryBadge.textContent = card.grammar_category || "Grammar Rule";
-    boxBadge.textContent = `Box ${card.box_level}`;
+    boxBadge.textContent = `Box ${card.box_level}${variant.source === "gemini" ? " · ✨ Fresh AI variant" : " · 📌 Original example"}`;
     ruleTitle.textContent = card.rule_title || card.word;
-    wrongDisplay.textContent = `"${card.original_wrong || ""}"`;
+    wrongDisplay.textContent = `"${variant.original_wrong || ""}"`;
 
     tipsList.innerHTML = "";
     (card.grammar_tips || ["Focus on correct prepositions and C2 word choices."]).forEach((tip) => {
@@ -463,7 +576,7 @@ document.addEventListener("DOMContentLoaded", () => {
       tipsList.appendChild(li);
     });
 
-    improvedDisplay.textContent = `"${card.improved_correct || ""}"`;
+    improvedDisplay.textContent = `"${variant.improved_correct || ""}"`;
   }
 
   const grammarSelectEl = document.getElementById("grammar-card-select");
@@ -568,7 +681,7 @@ document.addEventListener("DOMContentLoaded", () => {
         micStatus.style.display = "flex";
       },
       (err) => {
-        alert("Microphone permission denied or Web Audio unavailable: " + err.message);
+        showToast("🎙️ Microphone permission denied or unavailable: " + err.message);
       }
     );
   });
@@ -652,7 +765,75 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // -------------------------------------------------------------
-  // TAB 6: INGESTION HUB HANDLERS (AUTO-DETECT LOG & ALEXANDRIA CORPUS)
+  // TAB 6: INGESTION HUB HANDLERS
+  // -------------------------------------------------------------
+  // Every ingest*() call returns { status, card, message }. This renders the right outcome
+  // for all of them: on success, show the banner and clear the form; on DUPLICATE /
+  // MISSING_TARGET_IN_TEXT / INVALID_INPUT, show exactly why nothing was created via toast
+  // instead of failing silently or throwing (these forms use a specific pasted sentence,
+  // distinct from the 1-Click Word Bank capture above which needs no sentence at all).
+  function handleIngestionResult(result, fieldIdsToClear) {
+    if (result.status === "ADDED") {
+      showIngestionSuccessBanner(result.card);
+      fieldIdsToClear.forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
+      updateDashboardStats();
+      renderDashboardCards();
+      populateDropdowns();
+    } else {
+      showToast(result.message);
+    }
+  }
+
+  const ingestFormBindings = [
+    { btn: "btn-ingest-nyt", fn: "ingestNYTClipping", fields: ["ingest-nyt-text", "ingest-nyt-phrase"], args: (g) => [g("ingest-nyt-text"), g("ingest-nyt-phrase")] },
+    { btn: "btn-ingest-movie", fn: "ingestMovieSubtitle", fields: ["ingest-movie-text", "ingest-movie-phrase"], args: (g) => [g("ingest-movie-text"), g("ingest-movie-phrase"), g("ingest-movie-title") || "Movie Script"] },
+    { btn: "btn-ingest-podcast", fn: "ingestPodcastSnippet", fields: ["ingest-podcast-text", "ingest-podcast-phrase"], args: (g) => [g("ingest-podcast-text"), g("ingest-podcast-phrase"), g("ingest-podcast-name") || "Podcast"] },
+    { btn: "btn-ingest-drive", fn: "ingestGoogleDriveJournal", fields: ["ingest-drive-text", "ingest-drive-phrase"], args: (g) => [g("ingest-drive-text"), g("ingest-drive-phrase")] },
+    { btn: "btn-ingest-aipm", fn: "ingestAIPMInterview", fields: ["ingest-aipm-text", "ingest-aipm-phrase"], args: (g) => [g("ingest-aipm-text"), g("ingest-aipm-phrase")] },
+    { btn: "btn-ingest-lyric", fn: "ingestSongLyric", fields: ["ingest-lyric-text", "ingest-lyric-phrase"], args: (g) => [g("ingest-lyric-text"), g("ingest-lyric-phrase"), g("ingest-lyric-title") || "Song"] }
+  ];
+
+  ingestFormBindings.forEach(({ btn, fn, fields, args }) => {
+    const btnEl = document.getElementById(btn);
+    if (!btnEl) return;
+    btnEl.addEventListener("click", async () => {
+      const getVal = (id) => (document.getElementById(id) ? document.getElementById(id).value : "");
+      btnEl.disabled = true;
+      const originalLabel = btnEl.textContent;
+      btnEl.textContent = "⏳ Fetching Definition...";
+
+      const result = await window.IngestionEngine[fn](...args(getVal));
+      handleIngestionResult(result, fields);
+
+      btnEl.disabled = false;
+      btnEl.textContent = originalLabel;
+    });
+  });
+
+  const errorLogBtn = document.getElementById("btn-ingest-error");
+  if (errorLogBtn) {
+    errorLogBtn.addEventListener("click", async () => {
+      const wrong = document.getElementById("ingest-error-wrong").value;
+      const right = document.getElementById("ingest-error-right").value;
+      const phrase = document.getElementById("ingest-error-phrase").value;
+
+      errorLogBtn.disabled = true;
+      const originalLabel = errorLogBtn.textContent;
+      errorLogBtn.textContent = "⏳ Fetching Definition...";
+
+      const result = await window.IngestionEngine.ingestErrorLogManual(wrong, right, phrase);
+      handleIngestionResult(result, ["ingest-error-wrong", "ingest-error-right", "ingest-error-phrase"]);
+
+      errorLogBtn.disabled = false;
+      errorLogBtn.textContent = originalLabel;
+    });
+  }
+
+  // -------------------------------------------------------------
+  // AUTO-DETECT LOG SYNC & ALEXANDRIA CORPUS (bulk imports, use toast not alert)
   // -------------------------------------------------------------
   const syncLogBtn = document.getElementById("btn-sync-feedback-log");
   const logFileInput = document.getElementById("feedback-log-file-input");
@@ -669,15 +850,23 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const text = await file.text();
         const result = await window.IngestionEngine.syncFeedbackLog(text);
-        alert(`✅ Sync Complete!\nTotal entries parsed: ${result.totalParsed}\nNew cards added: ${result.added.length}\nAlready existing (skipped): ${result.skipped.length}`);
+        if (result.totalParsed === 0) {
+          showToast("⚠️ No recognizable Vocab (❌/✅) or Grammar (Original/Improved) blocks found in that file.");
+        } else {
+          showToast(`✅ Synced: ${result.added.length} new card(s) added, ${result.skipped.length} skipped (already imported or duplicate).`);
+        }
+        if (result.added.length > 0) {
+          showIngestionSuccessBanner(result.added[result.added.length - 1]);
+        }
         updateDashboardStats();
         renderDashboardCards();
         populateDropdowns();
       } catch (err) {
-        alert("❌ Log Sync Error: " + err.message);
+        showToast("❌ Log Sync Error: " + err.message);
       } finally {
         syncLogBtn.disabled = false;
         syncLogBtn.textContent = "📄 Select & Sync Log File";
+        e.target.value = "";
       }
     });
   }
@@ -696,13 +885,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
       try {
         const chunkCount = await window.IngestionEngine.storeAlexandriaCorpus(files);
-        alert(`🎉 Alexandria Corpus Loaded!\nImported ${files.length} markdown file(s)\nGenerated ${chunkCount} technical context chunks into LocalStorage.`);
+        showToast(`🎉 Imported ${files.length} file(s), generated ${chunkCount} technical context chunks.`);
         updateAlexandriaStatusDisplay();
       } catch (err) {
-        alert("❌ Corpus Import Error: " + err.message);
+        showToast("❌ Corpus Import Error: " + err.message);
       } finally {
         importAlexandriaBtn.disabled = false;
         importAlexandriaBtn.textContent = "📚 Import Alexandria Docs";
+        e.target.value = "";
       }
     });
   }

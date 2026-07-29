@@ -197,6 +197,50 @@ window.AppServices = {
   },
 
   /**
+   * Generates ONE fresh sentence pair testing the SAME grammar rule as the given card, in a
+   * new context -- this is what actually makes grammar review test rule application instead
+   * of memorization of one fixed sentence. Requires a Gemini key; returns null otherwise (the
+   * caller falls back to the card's static seed original_wrong/improved_correct pair).
+   */
+  enrichGrammarVariant: async function (card) {
+    const settings = this.getSettings();
+    if (!settings.apiKey) return null;
+
+    try {
+      const contextChunk = (window.IngestionEngine && window.IngestionEngine.getRandomAlexandriaContext)
+        ? window.IngestionEngine.getRandomAlexandriaContext()
+        : null;
+
+      const prompt = `You are generating a fresh grammar drill for a C1/C2 English learner.
+Grammar rule: "${card.rule_title || card.word}"
+Rule explanation: ${(card.grammar_tips || []).join(" ")}
+Generate ONE new sentence pair that requires applying this SAME grammar rule in a NEW context --
+do not reuse the original example sentence. Provide:
+- original_wrong: a plausible sentence a learner might mistakenly write, containing the same type of grammar error.
+- improved_correct: the corrected version, properly applying the rule.
+${contextChunk ? `Match the register/vocabulary of this real technical writing sample (don't copy it, just match tone): "${contextChunk}"` : "Use a professional/technical register."}`;
+
+      const schema = {
+        type: "object",
+        properties: {
+          original_wrong: { type: "string" },
+          improved_correct: { type: "string" }
+        },
+        required: ["original_wrong", "improved_correct"]
+      };
+
+      const result = await this.callGeminiStructured(prompt, schema);
+      if (result && result.original_wrong && result.improved_correct) {
+        return { original_wrong: result.original_wrong, improved_correct: result.improved_correct, source: "gemini" };
+      }
+      return null;
+    } catch (err) {
+      console.warn("Gemini grammar variant generation failed, sticking with seed pair:", err.message);
+      return null;
+    }
+  },
+
+  /**
    * Speaks text using Native Browser Speech Synthesis in British English (en-GB).
    */
   speakBritish: function (text, rate = 1.0) {
