@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>☕🦕 Theasaurus | C2 Mastery & Active Recall Engine</title>
+  <meta name="description" content="Personalized C1/C2 English Active Recall, Leitner 5-Box Spaced Repetition, British Audio Shadowing, and Executive AI PM Tone Engine.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+  <!-- Top Header Navigation -->
+  <header class="app-header">
+    <div class="header-container">
+      <a href="#" class="brand-container">
+        <span class="brand-icon">☕🦕</span>
+        <div>
+          <span class="brand-title">Theasaurus <span class="brand-subtitle">C2 Mastery Engine</span></span>
+        </div>
+      </a>
+
+      <!-- Primary Navigation Tabs -->
+      <nav class="nav-tabs">
+        <button class="nav-tab active" data-tab="dashboard-tab">📊 Dashboard</button>
+        <button class="nav-tab" data-tab="cloze-tab">⚡ Cloze Mode</button>
+        <button class="nav-tab" data-tab="production-tab">💼 Executive Production</button>
+        <button class="nav-tab" data-tab="shadowing-tab">🎙️ Phonetics & Shadowing</button>
+        <button class="nav-tab" data-tab="dictionary-tab">🔍 Synonym Explorer</button>
+        <button class="nav-tab" data-tab="ingestion-tab">📥 Ingestion Hub</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Application Body Container -->
+  <main class="main-container">
+
+    <!-- Leitner Box & Key Statistics Summary Bar -->
+    <section class="stats-bar">
+      <div class="stat-card">
+        <span class="stat-label">Total Vocabulary Cards</span>
+        <span class="stat-value amber" id="stat-total">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Reviews Due Today</span>
+        <span class="stat-value purple" id="stat-due">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Mastered (Box 5)</span>
+        <span class="stat-value emerald" id="stat-mastered">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Leitner 5-Box Distribution</span>
+        <div class="leitner-box-bar">
+          <div class="box-pill"><div class="box-pill-fill b1" id="bar-b1" style="width: 0%"></div></div>
+          <div class="box-pill"><div class="box-pill-fill b2" id="bar-b2" style="width: 0%"></div></div>
+          <div class="box-pill"><div class="box-pill-fill b3" id="bar-b3" style="width: 0%"></div></div>
+          <div class="box-pill"><div class="box-pill-fill b4" id="bar-b4" style="width: 0%"></div></div>
+          <div class="box-pill"><div class="box-pill-fill b5" id="bar-b5" style="width: 0%"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 1: Dashboard & Active Cards View -->
+    <!-- ========================================================= -->
+    <section id="dashboard-tab" class="tab-content active">
+      <div class="glass-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+          <h2>📚 Vocabulary Deck & 7 Content Input Pillars</h2>
+          <div style="display: flex; gap: 0.75rem;">
+            <select id="category-filter" class="text-input" style="padding: 0.5rem 1rem;">
+              <option value="ALL">All 7 Input Pillars</option>
+              <option value="NYT Journalism">NYT Journalism</option>
+              <option value="Movie Scripts & Subtitles">Movie Scripts & Subtitles</option>
+              <option value="AI PM Technical Interviews">AI PM Technical Interviews</option>
+              <option value="Personal Daily Journals">Personal Daily Journals</option>
+              <option value="Curated Song Lyrics">Curated Song Lyrics</option>
+              <option value="Personal Error Log">Personal Error Log</option>
+              <option value="Podcasts & Transcripts">Podcasts & Transcripts</option>
+            </select>
+            <button class="btn btn-secondary" id="btn-dedupe-cards" title="Keeps the best copy of each duplicated word, removes the rest">🧹 Clean Duplicate Words</button>
+            <button class="btn btn-secondary" id="btn-reset-db">🔄 Reset Seed Data</button>
+          </div>
+        </div>
+        <div class="cards-grid" id="cards-grid-container">
+          <!-- Dynamically populated card items -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 2: Cloze Deletion Active Recall Practice -->
+    <!-- ========================================================= -->
+    <section id="cloze-tab" class="tab-content">
+      <div class="practice-card-container">
+        <div class="glass-card" id="cloze-practice-card">
+          <!-- Card Selector Bar -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-glass);">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1;">
+              <span style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">🎯 Select Card:</span>
+              <select id="cloze-card-select" class="text-input" style="padding: 0.4rem 0.8rem; font-size: 0.9rem; max-width: 380px;">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+            <button class="btn btn-secondary" id="btn-reset-cloze-card" style="padding: 0.3rem 0.7rem; font-size: 0.8rem;" title="Reset this card back to Box 1">
+              🔄 Reset to Box 1
+            </button>
+          </div>
+
+          <div class="card-header-meta">
+            <span class="category-badge" id="cloze-category">NYT Journalism</span>
+            <span class="box-badge" id="cloze-box">Box 1</span>
+          </div>
+
+          <div class="cloze-sentence" id="cloze-sentence-display">
+            The lead data architect will <span class="cloze-blank">_______</span> the new real-time vector search integration.
+          </div>
+
+          <div class="input-group">
+            <input type="text" id="cloze-user-input" class="text-input" placeholder="Type missing C1/C2 target word..." autocomplete="off">
+            <button class="btn btn-primary" id="btn-submit-cloze">Check Answer</button>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1rem;">
+            <button class="btn btn-secondary" id="btn-cloze-hint">💡 Reveal Hint / Synonyms</button>
+            <div class="audio-controls">
+              <span style="font-size: 0.85rem; color: var(--text-secondary);">Audio Shadowing (en-GB):</span>
+              <button class="speed-btn" data-rate="0.8">0.8x</button>
+              <button class="speed-btn active" data-rate="1.0">1.0x</button>
+              <button class="speed-btn" data-rate="1.2">1.2x</button>
+              <button class="btn btn-emerald" id="btn-speak-cloze" style="padding: 0.4rem 0.8rem; font-size: 0.85rem;">🔊 Listen</button>
+            </div>
+          </div>
+
+          <div class="hint-box" id="cloze-hint-box"></div>
+
+          <div class="feedback-box" id="cloze-feedback-box"></div>
+
+          <div style="margin-top: 1.5rem; text-align: right;">
+            <button class="btn btn-primary" id="btn-next-cloze" style="display: none;">Next Card ➔</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 3: Executive AI PM Production Challenge & Tone Studio -->
+    <!-- ========================================================= -->
+    <section id="production-tab" class="tab-content">
+      <div class="practice-card-container">
+        <div class="glass-card">
+          <!-- Card Selector Bar -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-glass);">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1;">
+              <span style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">💼 Select Challenge:</span>
+              <select id="prod-card-select" class="text-input" style="padding: 0.4rem 0.8rem; font-size: 0.9rem; max-width: 380px;">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+          </div>
+
+          <div class="card-header-meta">
+            <span class="category-badge" id="prod-category">AI PM Technical Interviews</span>
+            <span class="box-badge" id="prod-streak">Streak: 0 / 3</span>
+          </div>
+
+          <h3 style="margin-bottom: 0.5rem; color: var(--tea-amber-bright);" id="prod-target-phrase">Target Idiom: spearhead</h3>
+          <p style="color: var(--text-secondary); margin-bottom: 1.5rem;" id="prod-target-def">Definition: To lead or initiate a technical initiative with executive authority.</p>
+
+          <div style="margin-bottom: 1.5rem;">
+            <label style="display: block; font-size: 0.9rem; color: var(--saurus-emerald-bright); font-weight: 600; margin-bottom: 0.5rem;">
+              ✍️ Write an original sentence using this C2 idiom in a technical or executive scenario:
+            </label>
+            <textarea id="prod-user-input" class="text-input" style="width: 100%; height: 110px; resize: vertical;" placeholder="e.g. I will spearhead the vector search migration to ensure zero downtime SLA..."></textarea>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <button class="btn btn-emerald" id="btn-submit-prod">Evaluate Executive Sentence</button>
+            <button class="btn btn-secondary" id="btn-next-prod" style="display: none;">Next Challenge ➔</button>
+          </div>
+
+          <div class="feedback-box" id="prod-feedback-box"></div>
+
+          <!-- Side by Side Directness Contrast Display -->
+          <div id="prod-directness-comparison" style="margin-top: 1.5rem; display: none; background: rgba(15,23,42,0.8); padding: 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h4 style="color: var(--tea-amber-bright); margin-bottom: 0.75rem;">💼 Vocal Image: Soft Hedging vs C2 Executive Directness</h4>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+              <div style="background: rgba(239,68,68,0.1); padding: 0.75rem; border-radius: var(--radius-sm); border-left: 3px solid #ef4444;">
+                <span style="font-size: 0.8rem; color: #fca5a5; font-weight: 700; display: block; margin-bottom: 0.25rem;">❌ Soft / Hedging Phrasing:</span>
+                <span id="soft-example-text" style="font-size: 0.9rem;"></span>
+              </div>
+              <div style="background: rgba(16,185,129,0.1); padding: 0.75rem; border-radius: var(--radius-sm); border-left: 3px solid #10b981;">
+                <span style="font-size: 0.8rem; color: #a7f3d0; font-weight: 700; display: block; margin-bottom: 0.25rem;">✅ Native C2 Executive Directness:</span>
+                <span id="exec-example-text" style="font-size: 0.9rem;"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 4: ELSA-Style IPA Phonetics & Shadowing Studio -->
+    <!-- ========================================================= -->
+    <section id="shadowing-tab" class="tab-content">
+      <div class="practice-card-container">
+        <div class="glass-card">
+          <!-- Card Selector Bar -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-glass);">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1;">
+              <span style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">🎙️ Select Word to Shadow:</span>
+              <select id="shadowing-card-select" class="text-input" style="padding: 0.4rem 0.8rem; font-size: 0.9rem; max-width: 380px;">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+          </div>
+
+          <h2>🎙️ ELSA-Style IPA Phonetics & Audio Shadowing Studio</h2>
+          <p style="color: var(--text-secondary); margin-bottom: 2rem;">
+            Shadow native British English audio (`en-GB`), review IPA stress marks, and record your voice via microphone for self-evaluation ($0 cost).
+          </p>
+
+          <div style="text-align: center; margin-bottom: 2rem; padding: 2rem; background: rgba(15,23,42,0.8); border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h1 id="shadowing-word" style="font-size: 2.5rem; color: var(--tea-amber-bright); margin-bottom: 0.5rem;">spearhead</h1>
+            <span id="shadowing-ipa" style="font-size: 1.5rem; color: var(--saurus-emerald-bright); font-style: italic;">/ˈspɪə.hed/</span>
+            <p id="shadowing-sentence" style="margin-top: 1.5rem; font-size: 1.2rem; color: var(--text-primary);">
+              "The lead data architect will spearhead the new real-time vector search integration."
+            </p>
+          </div>
+
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 1.5rem;">
+            <!-- Speed Selectors -->
+            <div class="audio-controls">
+              <span style="color: var(--text-secondary); font-weight: 600;">Playback Speed:</span>
+              <button class="speed-btn" data-rate="0.8">0.8x (Slow Shadowing)</button>
+              <button class="speed-btn active" data-rate="1.0">1.0x (Native Speed)</button>
+              <button class="speed-btn" data-rate="1.2">1.2x (Fast Challenge)</button>
+            </div>
+
+            <!-- Native Audio Playback Button -->
+            <button class="btn btn-emerald" id="btn-shadowing-play" style="font-size: 1.1rem; padding: 1rem 2rem;">
+              🔊 Listen to Native British Audio (`en-GB`)
+            </button>
+
+            <!-- Microphone Recorder Controls -->
+            <div style="display: flex; gap: 1rem; align-items: center; margin-top: 1rem;">
+              <button class="btn btn-primary" id="btn-record-mic">
+                🎙️ Start Microphone Recording
+              </button>
+              <button class="btn btn-secondary" id="btn-stop-mic" style="display: none;">
+                ⏹️ Stop Recording
+              </button>
+            </div>
+
+            <div id="mic-status-container" style="display: none; align-items: center; gap: 0.5rem; color: #ef4444; font-weight: 600;">
+              <span class="recording-pulse"></span> Recording your voice... Speak now!
+            </div>
+
+            <!-- Recorded Audio Self-Playback -->
+            <div id="recorded-audio-container" style="display: none; margin-top: 1rem; width: 100%; text-align: center;">
+              <h4 style="color: var(--tea-amber-bright); margin-bottom: 0.5rem;">🎧 Your Recorded Shadowing Audio:</h4>
+              <audio id="recorded-audio-player" controls style="width: 100%; max-width: 400px;"></audio>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 5: Datamuse & Dictionary Upgrade Explorer -->
+    <!-- ========================================================= -->
+    <section id="dictionary-tab" class="tab-content">
+      <div class="glass-card">
+        <h2>🔍 OneLook & Datamuse C1/C2 Synonym Upgrade Engine</h2>
+        <p style="color: var(--text-secondary); margin-bottom: 1.5rem;">
+          Look up basic words (e.g., <em>hard, remove, start</em>) to discover high-level C1/C2 upgrades with definitions and phonetics.
+        </p>
+
+        <div class="input-group" style="max-width: 600px; margin-bottom: 2rem;">
+          <input type="text" id="dict-search-input" class="text-input" placeholder="Type a word (e.g. hard, remove, lead, avoid)...">
+          <button class="btn btn-primary" id="btn-dict-search">Lookup Upgrades</button>
+        </div>
+
+        <div id="dict-results-container" style="display: none;">
+          <h3 style="color: var(--tea-amber-bright); margin-bottom: 1rem;" id="dict-target-word">Target Word: hard</h3>
+          <div id="dict-phonetics" style="color: var(--saurus-emerald-bright); margin-bottom: 1rem; font-style: italic;"></div>
+          <div id="dict-definition" style="margin-bottom: 1.5rem; line-height: 1.5;"></div>
+
+          <h4 style="color: var(--accent-cyan); margin-bottom: 0.75rem;">🚀 Recommended C1/C2 Synonym Upgrades (via Datamuse API):</h4>
+          <div id="dict-synonyms-list" style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+            <!-- Synonyms rendered here -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- TAB 6: Universal Ingestion Hub (All 7 Input Pillars) -->
+    <!-- ========================================================= -->
+    <section id="ingestion-tab" class="tab-content">
+      <div class="glass-card">
+        <h2>📥 Universal Content Ingestion Hub</h2>
+        <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+          Import new clippings, script lines, podcast transcripts, Google Drive journals, or errors into your Leitner 5-Box engine.
+        </p>
+        <p style="color: var(--tea-amber-bright); font-size: 0.9rem; margin-bottom: 1.5rem; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.3); padding: 0.85rem 1.1rem; border-radius: var(--radius-sm);">
+          ⚠️ The target phrase must appear <strong>word-for-word</strong> in the sentence you paste -- that's the exact text Cloze mode blanks out. Just typing the bare word with no sentence around it, or a sentence that doesn't actually contain it, will be rejected with a toast explaining why (not silently turned into a broken card). Duplicate words already in your deck are also skipped automatically.
+        </p>
+
+        <!-- Inline Ingestion Notification & Card Preview Banner -->
+        <div id="ingestion-feedback-banner" style="display: none; margin-bottom: 2rem; padding: 1.25rem; border-radius: var(--radius-md); background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.4); animation: fadeIn 0.3s ease;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+            <div>
+              <h3 style="color: #a7f3d0; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem;">
+                <span id="ingest-banner-title">✨ Card Successfully Created & Saved to Box 1!</span>
+              </h3>
+              <div style="margin-bottom: 0.5rem;">
+                <span id="ingest-banner-phrase" style="font-size: 1.2rem; font-weight: 700; color: var(--tea-amber-bright);"></span>
+                <span id="ingest-banner-ipa" style="color: var(--saurus-emerald-bright); font-style: italic; margin-left: 0.5rem;"></span>
+              </div>
+              <p id="ingest-banner-def" style="font-size: 0.95rem; color: var(--text-primary); margin-bottom: 0.5rem;"></p>
+              <div id="ingest-banner-sentence" style="font-size: 0.9rem; font-style: italic; color: var(--text-secondary); background: rgba(0,0,0,0.3); padding: 0.5rem; border-radius: var(--radius-sm);"></div>
+            </div>
+            <button class="btn btn-secondary" onclick="document.getElementById('ingestion-feedback-banner').style.display='none'" style="padding: 0.2rem 0.6rem; font-size: 0.8rem;">✕ Close</button>
+          </div>
+        </div>
+
+        <!-- Feedback Log File Sync (Pillar 6: direct integration with 28_english_learning_feedback.md) -->
+        <div style="background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.35); padding: 1.5rem; border-radius: var(--radius-md); margin-bottom: 1.5rem;">
+          <h3 style="color: var(--accent-purple); margin-bottom: 0.5rem;">🔄 Sync Personal Error &amp; Feedback Log</h3>
+          <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1rem;">
+            Select your <code>28_english_learning_feedback.md</code> file to auto-import every ❌/✅ correction as a card.
+            Browsers can't read local files on their own for security reasons, so this needs you to pick the file each
+            time you want to re-sync it -- already-imported entries are skipped, not duplicated.
+          </p>
+          <input type="file" id="feedback-log-file-input" accept=".md,.txt" style="display: none;">
+          <button class="btn btn-emerald" id="btn-sync-feedback-log">📄 Select &amp; Sync Feedback Log File</button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem;">
+
+          <!-- Ingestion Form: AI PM Technical Interviews -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: var(--tea-amber-bright); margin-bottom: 1rem;">💼 AI PM Technical Interview</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <textarea id="ingest-aipm-text" class="text-input" style="height: 90px;" placeholder="Paste interview scenario/answer sentence..."></textarea>
+              <input type="text" id="ingest-aipm-phrase" class="text-input" placeholder="Target technical idiom (e.g. decouple)">
+              <button class="btn btn-primary" id="btn-ingest-aipm">Ingest AI PM Card</button>
+            </div>
+          </div>
+
+          <!-- Ingestion Form: Curated Song Lyrics -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: var(--accent-purple); margin-bottom: 1rem;">🎵 Curated Song Lyric</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <textarea id="ingest-lyric-text" class="text-input" style="height: 90px;" placeholder="Paste a grammatically coherent lyric line..."></textarea>
+              <input type="text" id="ingest-lyric-phrase" class="text-input" placeholder="Target expression (e.g. silver lining)">
+              <input type="text" id="ingest-lyric-title" class="text-input" placeholder="Song Title">
+              <button class="btn btn-secondary" id="btn-ingest-lyric">Ingest Lyric Card</button>
+            </div>
+          </div>
+
+          <!-- Ingestion Form: Personal Error Log (manual single entry) -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: #ef4444; margin-bottom: 1rem;">🚨 Personal Error Log (manual)</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <input type="text" id="ingest-error-wrong" class="text-input" placeholder="❌ What you incorrectly said/wrote">
+              <input type="text" id="ingest-error-right" class="text-input" placeholder="✅ Correct C2 sentence">
+              <input type="text" id="ingest-error-phrase" class="text-input" placeholder="Target corrected word/phrase (e.g. relatives)">
+              <button class="btn btn-secondary" id="btn-ingest-error">Ingest Correction Card</button>
+            </div>
+          </div>
+
+          <!-- Ingestion Form 1: NYT Article Clippings -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: var(--tea-amber-bright); margin-bottom: 1rem;">📰 NYT Article Clipping</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <textarea id="ingest-nyt-text" class="text-input" style="height: 90px;" placeholder="Paste raw sentence from NYT article..."></textarea>
+              <input type="text" id="ingest-nyt-phrase" class="text-input" placeholder="Unknown target word/idiom (e.g. stave off)">
+              <button class="btn btn-primary" id="btn-ingest-nyt">Ingest NYT Card</button>
+            </div>
+          </div>
+
+          <!-- Ingestion Form 2: Movie Scripts & Subtitles -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: var(--saurus-emerald-bright); margin-bottom: 1rem;">🎬 Movie Script & Subtitle</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <textarea id="ingest-movie-text" class="text-input" style="height: 90px;" placeholder="Paste subtitle dialogue line..."></textarea>
+              <input type="text" id="ingest-movie-phrase" class="text-input" placeholder="Target dialogue expression (e.g. hopeless romantic)">
+              <input type="text" id="ingest-movie-title" class="text-input" placeholder="Movie Title (e.g. Love Actually)">
+              <button class="btn btn-emerald" id="btn-ingest-movie">Ingest Movie Card</button>
+            </div>
+          </div>
+
+          <!-- Ingestion Form 3: Podcasts & Audio Transcripts -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: var(--accent-cyan); margin-bottom: 1rem;">🎙️ Podcast Transcript Snippet</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <textarea id="ingest-podcast-text" class="text-input" style="height: 90px;" placeholder="Paste podcast audio transcript line..."></textarea>
+              <input type="text" id="ingest-podcast-phrase" class="text-input" placeholder="Podcast idiom (e.g. unpack the nuances)">
+              <input type="text" id="ingest-podcast-name" class="text-input" placeholder="Podcast Name (e.g. The Daily / Latent Space)">
+              <button class="btn btn-primary" id="btn-ingest-podcast">Ingest Podcast Card</button>
+            </div>
+          </div>
+
+          <!-- Ingestion Form 4: Google Drive Journal Sync -->
+          <div style="background: rgba(15,23,42,0.8); padding: 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h3 style="color: var(--accent-purple); margin-bottom: 1rem;">📓 Google Drive Journal Sync</h3>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+              <textarea id="ingest-drive-text" class="text-input" style="height: 90px;" placeholder="Paste text from Google Drive daily journal..."></textarea>
+              <input type="text" id="ingest-drive-phrase" class="text-input" placeholder="Personal target idiom (e.g. strike a balance)">
+              <button class="btn btn-emerald" id="btn-ingest-drive">Ingest Journal Card</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Application Scripts -->
+  <script src="js/data.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/spacedRepetition.js"></script>
+  <script src="js/services.js"></script>
+  <script src="js/ingestion.js"></script>
+  <script src="js/practiceEngine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
