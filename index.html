@@ -24,6 +24,7 @@
         <button class="nav-tab active" data-tab="dashboard-tab">📊 Dashboard</button>
         <button class="nav-tab" data-tab="cloze-tab">⚡ Cloze Mode</button>
         <button class="nav-tab" data-tab="production-tab">💼 Executive Production</button>
+        <button class="nav-tab" data-tab="grammar-tab">📝 Grammar Drills</button>
         <button class="nav-tab" data-tab="shadowing-tab">🎙️ Phonetics & Shadowing</button>
         <button class="nav-tab" data-tab="dictionary-tab">🔍 Synonym Explorer</button>
         <button class="nav-tab" data-tab="ingestion-tab">📥 Ingestion Hub</button>
@@ -196,6 +197,63 @@
               </div>
             </div>
           </div>
+    <!-- ========================================================= -->
+    <!-- TAB 3.5: Spaced Grammar Drills & Correction Engine -->
+    <!-- ========================================================= -->
+    <section id="grammar-tab" class="tab-content">
+      <div class="practice-card-container">
+        <div class="glass-card">
+          <!-- Card Selector Bar -->
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-glass);">
+            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1;">
+              <span style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">📝 Select Grammar Rule:</span>
+              <select id="grammar-card-select" class="text-input" style="padding: 0.4rem 0.8rem; font-size: 0.9rem; max-width: 380px;">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+            <button class="btn btn-secondary" id="btn-reset-grammar-card" style="padding: 0.3rem 0.7rem; font-size: 0.8rem;">🔄 Reset to Box 1</button>
+          </div>
+
+          <div class="card-header-meta">
+            <span class="category-badge" id="grammar-category" style="background: rgba(139,92,246,0.15); color: #c084fc; border-color: rgba(139,92,246,0.3);">Prepositions</span>
+            <span class="box-badge" id="grammar-box">Box 1</span>
+          </div>
+
+          <h3 style="margin-bottom: 0.5rem; color: var(--tea-amber-bright);" id="grammar-rule-title">Rule: Preposition with "Prohibited"</h3>
+
+          <!-- Rule Tips Box -->
+          <div id="grammar-tips-box" style="margin-bottom: 1.5rem; background: rgba(15,23,42,0.8); padding: 1rem; border-radius: var(--radius-md); border: 1px solid var(--border-glass);">
+            <h4 style="color: var(--saurus-emerald-bright); font-size: 0.9rem; margin-bottom: 0.4rem;">💡 Rule Key Point:</h4>
+            <ul id="grammar-tips-list" style="padding-left: 1.2rem; font-size: 0.9rem; color: var(--text-primary); line-height: 1.5;">
+              <!-- Tips rendered here -->
+            </ul>
+          </div>
+
+          <!-- Wrong Sentence Challenge -->
+          <div style="margin-bottom: 1.5rem; background: rgba(239,68,68,0.1); padding: 1.25rem; border-radius: var(--radius-md); border-left: 4px solid #ef4444;">
+            <span style="font-size: 0.8rem; color: #fca5a5; font-weight: 700; display: block; margin-bottom: 0.4rem;">❌ Original Error Challenge:</span>
+            <p id="grammar-wrong-display" style="font-size: 1.1rem; font-weight: 600; color: #f8fafc;"></p>
+          </div>
+
+          <div style="margin-bottom: 1.5rem;">
+            <label style="display: block; font-size: 0.9rem; color: var(--saurus-emerald-bright); font-weight: 600; margin-bottom: 0.5rem;">
+              ✍️ Rewrite this sentence correctly using proper grammar & phrasing:
+            </label>
+            <textarea id="grammar-user-input" class="text-input" style="width: 100%; height: 95px; resize: vertical;" placeholder="Type corrected sentence here..."></textarea>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <button class="btn btn-primary" id="btn-submit-grammar">Check Grammar Correction</button>
+            <button class="btn btn-secondary" id="btn-next-grammar" style="display: none;">Next Rule ➔</button>
+          </div>
+
+          <div class="feedback-box" id="grammar-feedback-box"></div>
+
+          <!-- Answer Key Comparison -->
+          <div id="grammar-answer-key" style="margin-top: 1.5rem; display: none; background: rgba(16,185,129,0.1); padding: 1.25rem; border-radius: var(--radius-md); border: 1px solid rgba(16,185,129,0.3);">
+            <h4 style="color: var(--saurus-emerald-bright); margin-bottom: 0.5rem;">✅ Answer Key & Model Correction:</h4>
+            <p id="grammar-improved-display" style="font-size: 1.05rem; font-weight: 600; color: #a7f3d0;"></p>
+          </div>
         </div>
       </div>
     </section>
@@ -326,16 +384,26 @@
           </div>
         </div>
 
-        <!-- Feedback Log File Sync (Pillar 6: direct integration with 28_english_learning_feedback.md) -->
-        <div style="background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.35); padding: 1.5rem; border-radius: var(--radius-md); margin-bottom: 1.5rem;">
-          <h3 style="color: var(--accent-purple); margin-bottom: 0.5rem;">🔄 Sync Personal Error &amp; Feedback Log</h3>
-          <p style="color: var(--text-secondary); font-size: 0.9rem; margin-bottom: 1rem;">
-            Select your <code>28_english_learning_feedback.md</code> file to auto-import every ❌/✅ correction as a card.
-            Browsers can't read local files on their own for security reasons, so this needs you to pick the file each
-            time you want to re-sync it -- already-imported entries are skipped, not duplicated.
-          </p>
-          <input type="file" id="feedback-log-file-input" accept=".md,.txt" style="display: none;">
-          <button class="btn btn-emerald" id="btn-sync-feedback-log">📄 Select &amp; Sync Feedback Log File</button>
+        <!-- Feedback Log File Sync & Alexandria Context Corpus Import -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 1.5rem;">
+          <div style="background: rgba(139,92,246,0.1); border: 1px solid rgba(139,92,246,0.35); padding: 1.5rem; border-radius: var(--radius-md);">
+            <h3 style="color: var(--accent-purple); margin-bottom: 0.5rem;">🔄 Auto-Detect Error Log Sync</h3>
+            <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 1rem;">
+              Select <code>28_english_learning_feedback.md</code> (from Alexandria or any project). Auto-detects Vocab &amp; Grammar rules using content-hash IDs so entries never duplicate.
+            </p>
+            <input type="file" id="feedback-log-file-input" accept=".md,.txt" style="display: none;">
+            <button class="btn btn-emerald" id="btn-sync-feedback-log">📄 Select &amp; Sync Log File</button>
+          </div>
+
+          <div style="background: rgba(6,182,212,0.1); border: 1px solid rgba(6,182,212,0.35); padding: 1.5rem; border-radius: var(--radius-md);">
+            <h3 style="color: var(--accent-cyan); margin-bottom: 0.5rem;">🧠 Alexandria Second Brain Corpus</h3>
+            <p style="color: var(--text-secondary); font-size: 0.88rem; margin-bottom: 1rem;">
+              Multi-select markdown files from <code>alexandria/docs/*.md</code> to store technical context chunks (RAG, vector math, BERT) for authentic AI PM register.
+            </p>
+            <input type="file" id="alexandria-corpus-file-input" multiple accept=".md,.txt" style="display: none;">
+            <button class="btn btn-primary" id="btn-import-alexandria">📚 Import Alexandria Docs</button>
+            <span id="alexandria-corpus-status" style="display: block; font-size: 0.78rem; color: var(--saurus-emerald-bright); margin-top: 0.5rem;"></span>
+          </div>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem;">

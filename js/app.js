@@ -1,6 +1,7 @@
 /**
  * Main Controller & Event Dispatcher for Theasaurus V2 (Project Tea-Saurus ☕🦕)
- * Handles tab navigation, UI updates, Settings, 1-Click Word Bank capture, and practice sessions.
+ * Handles tab navigation, UI updates, Settings, 1-Click Word Bank capture,
+ * Grammar Drills, Auto-Detect Error Log sync, and Alexandria Second Brain Corpus import.
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -9,6 +10,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderDashboardCards();
   populateDropdowns();
   loadSettingsUI();
+  updateAlexandriaStatusDisplay();
 
   let currentAudioRate = 1.0;
 
@@ -16,7 +18,6 @@ document.addEventListener("DOMContentLoaded", () => {
     return (string || "").replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  // Handle live card enrichment callback
   window.onCardEnriched = function (card) {
     updateDashboardStats();
     renderDashboardCards();
@@ -30,6 +31,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (keyInput) keyInput.value = settings.apiKey || "";
     if (modelInput) modelInput.value = settings.model || "gemini-3.6-flash";
+  }
+
+  function updateAlexandriaStatusDisplay() {
+    const statusEl = document.getElementById("alexandria-corpus-status");
+    if (!statusEl) return;
+    try {
+      const raw = localStorage.getItem("alexandria_context_corpus");
+      if (raw) {
+        const chunks = JSON.parse(raw);
+        statusEl.textContent = `✅ Corpus Active: ${chunks.length} technical context chunks loaded.`;
+        return;
+      }
+    } catch (e) {}
+    statusEl.textContent = `💡 Corpus Empty. Click "Import Alexandria Docs" to load technical context files.`;
   }
 
   // -------------------------------------------------------------
@@ -46,7 +61,8 @@ document.addEventListener("DOMContentLoaded", () => {
       tabContents.forEach((c) => c.classList.remove("active"));
 
       tab.classList.add("active");
-      document.getElementById(targetTabId).classList.add("active");
+      const targetEl = document.getElementById(targetTabId);
+      if (targetEl) targetEl.classList.add("active");
 
       populateDropdowns();
 
@@ -54,6 +70,8 @@ document.addEventListener("DOMContentLoaded", () => {
         initClozeSession();
       } else if (targetTabId === "production-tab") {
         initProductionSession();
+      } else if (targetTabId === "grammar-tab") {
+        initGrammarSession();
       } else if (targetTabId === "shadowing-tab") {
         initShadowingStudio();
       }
@@ -65,19 +83,24 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const clozeSelect = document.getElementById("cloze-card-select");
     const prodSelect = document.getElementById("prod-card-select");
+    const grammarSelect = document.getElementById("grammar-card-select");
     const shadowingSelect = document.getElementById("shadowing-card-select");
 
-    if (!clozeSelect || !prodSelect || !shadowingSelect) return;
+    const vocabCards = cards.filter(c => c.card_type !== "GRAMMAR");
+    const grammarCards = cards.filter(c => c.card_type === "GRAMMAR");
 
-    let optionsHtml = "";
-    cards.forEach((c) => {
-      const word = c.word || c.target_phrase;
-      optionsHtml += `<option value="${c.id}">${word} (Box ${c.box_level} - ${c.category})</option>`;
-    });
-
-    clozeSelect.innerHTML = optionsHtml;
-    prodSelect.innerHTML = optionsHtml;
-    shadowingSelect.innerHTML = optionsHtml;
+    if (clozeSelect) {
+      clozeSelect.innerHTML = vocabCards.map(c => `<option value="${c.id}">${c.word || c.target_phrase} (Box ${c.box_level} - ${c.category})</option>`).join("");
+    }
+    if (prodSelect) {
+      prodSelect.innerHTML = vocabCards.map(c => `<option value="${c.id}">${c.word || c.target_phrase} (Box ${c.box_level} - ${c.category})</option>`).join("");
+    }
+    if (shadowingSelect) {
+      shadowingSelect.innerHTML = vocabCards.map(c => `<option value="${c.id}">${c.word || c.target_phrase} (Box ${c.box_level} - ${c.category})</option>`).join("");
+    }
+    if (grammarSelect) {
+      grammarSelect.innerHTML = grammarCards.map(c => `<option value="${c.id}">${c.rule_title || c.word} (Box ${c.box_level} - ${c.grammar_category || "Grammar"})</option>`).join("");
+    }
   }
 
   // -------------------------------------------------------------
@@ -106,7 +129,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const filteredCards = categoryFilter === "ALL" 
       ? cards 
-      : cards.filter(c => c.category === categoryFilter);
+      : cards.filter(c => c.category === categoryFilter || c.grammar_category === categoryFilter);
 
     if (filteredCards.length === 0) {
       container.innerHTML = `<p style="color: var(--text-muted); grid-column: 1/-1;">No cards found for this category filter.</p>`;
@@ -114,38 +137,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     filteredCards.forEach((card) => {
-      const word = card.word || card.target_phrase;
+      const isGrammar = card.card_type === "GRAMMAR";
+      const title = isGrammar ? (card.rule_title || card.word) : (card.word || card.target_phrase);
       const sentenceCount = (card.sentences || []).length;
-      const sampleSentence = card.sentences && card.sentences[0] ? card.sentences[0].text : (card.personal_context || "No sentence yet");
+      const sampleSentence = isGrammar ? (card.improved_correct || "") : (card.sentences && card.sentences[0] ? card.sentences[0].text : (card.personal_context || "No sentence yet"));
 
       const cardEl = document.createElement("div");
       cardEl.className = "vocab-card";
       cardEl.innerHTML = `
         <div>
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
-            <span class="category-badge">${card.category}</span>
+            <span class="category-badge" style="${isGrammar ? 'background: rgba(139,92,246,0.15); color: #c084fc; border-color: rgba(139,92,246,0.3);' : ''}">${isGrammar ? (card.grammar_category || "Grammar Rule") : card.category}</span>
             <span class="box-badge">Box ${card.box_level} ${card.mastery_status === "MASTERED" ? "⭐" : ""}</span>
           </div>
           <div style="margin-bottom: 0.5rem;">
-            <span class="vocab-phrase">${word}</span>
+            <span class="vocab-phrase">${title}</span>
             <span class="vocab-ipa">${card.ipa || ""}</span>
           </div>
-          <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 0.75rem;">${card.definition || ""}</p>
-          
-          ${card.personal_context ? `<div style="font-size: 0.8rem; color: var(--tea-amber-bright); margin-bottom: 0.5rem;">📌 Personal Note: "${card.personal_context}"</div>` : ''}
 
-          <div style="font-size: 0.9rem; font-style: italic; color: var(--text-primary); background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: var(--radius-sm);">
-            "${sampleSentence}"
-            <span style="display: block; font-size: 0.75rem; color: var(--saurus-emerald-bright); margin-top: 0.2rem;">Practice Pool: ${sentenceCount} sentences</span>
-          </div>
+          ${isGrammar ? `
+            <div style="font-size: 0.85rem; color: #fca5a5; background: rgba(239,68,68,0.1); padding: 0.5rem; border-radius: var(--radius-sm); margin-bottom: 0.5rem;">
+              ❌ Original: "${card.original_wrong || ""}"
+            </div>
+            <div style="font-size: 0.85rem; color: #a7f3d0; background: rgba(16,185,129,0.1); padding: 0.5rem; border-radius: var(--radius-sm); margin-bottom: 0.5rem;">
+              ✅ Model Key: "${card.improved_correct || ""}"
+            </div>
+          ` : `
+            <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 0.75rem;">${card.definition || ""}</p>
+            ${card.personal_context ? `<div style="font-size: 0.8rem; color: var(--tea-amber-bright); margin-bottom: 0.5rem;">📌 Personal Note: "${card.personal_context}"</div>` : ''}
+            <div style="font-size: 0.9rem; font-style: italic; color: var(--text-primary); background: rgba(0,0,0,0.2); padding: 0.6rem; border-radius: var(--radius-sm);">
+              "${sampleSentence}"
+              <span style="display: block; font-size: 0.75rem; color: var(--saurus-emerald-bright); margin-top: 0.2rem;">Practice Pool: ${sentenceCount} sentences</span>
+            </div>
+          `}
         </div>
         <div style="margin-top: 1rem; display: flex; justify-content: space-between; align-items: center;">
-          <button class="btn btn-secondary btn-speak-card" data-phrase="${word}" style="padding: 0.3rem 0.7rem; font-size: 0.85rem;">
+          <button class="btn btn-secondary btn-speak-card" data-phrase="${title}" style="padding: 0.3rem 0.7rem; font-size: 0.85rem;">
             🔊 Speak
           </button>
           <div style="display: flex; gap: 0.4rem;">
-            <button class="btn btn-secondary btn-regen-card" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" title="Regenerate Practice Sentences">🔄 Pool</button>
-            <button class="btn btn-secondary btn-practice-cloze" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" title="Practice Cloze">⚡ Cloze</button>
+            ${!isGrammar ? `<button class="btn btn-secondary btn-regen-card" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;" title="Regenerate Practice Sentences">🔄 Pool</button>` : ''}
             <button class="btn btn-secondary btn-delete-card" data-id="${card.id}" style="padding: 0.3rem 0.6rem; font-size: 0.8rem; color: #ef4444;" title="Delete Card">🗑️</button>
           </div>
         </div>
@@ -157,18 +188,6 @@ document.addEventListener("DOMContentLoaded", () => {
       btn.addEventListener("click", (e) => {
         const phrase = e.target.getAttribute("data-phrase");
         window.AppServices.speakBritish(phrase, currentAudioRate);
-      });
-    });
-
-    document.querySelectorAll(".btn-practice-cloze").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        const id = e.target.getAttribute("data-id");
-        const card = window.StorageEngine.getCardById(id);
-        if (card) {
-          window.PracticeEngine.currentCard = card;
-          document.querySelector('[data-tab="cloze-tab"]').click();
-          renderClozeCard(card);
-        }
       });
     });
 
@@ -186,7 +205,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".btn-delete-card").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         const id = e.target.getAttribute("data-id");
-        if (confirm("Delete this vocabulary card?")) {
+        if (confirm("Delete this card?")) {
           window.StorageEngine.deleteCard(id);
           updateDashboardStats();
           renderDashboardCards();
@@ -208,9 +227,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // -------------------------------------------------------------
-  // AUDIO SPEED CONTROL SELECTORS
-  // -------------------------------------------------------------
   document.querySelectorAll(".speed-btn").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       document.querySelectorAll(".speed-btn").forEach((b) => b.classList.remove("active"));
@@ -255,7 +271,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const word = card.word || card.target_phrase;
 
-    // Pick a practice sentence from practice pool (never personal_context)
     let selectedSentence = "";
     if (card.sentences && card.sentences.length > 0) {
       const randomIndex = Math.floor(Math.random() * card.sentences.length);
@@ -264,7 +279,6 @@ document.addEventListener("DOMContentLoaded", () => {
       selectedSentence = `The team will ${word} this technical initiative in the upcoming sprint.`;
     }
 
-    // Mask target word dynamically
     const regex = new RegExp(escapeRegExp(word), "gi");
     const clozeHtml = selectedSentence.replace(regex, `<span class="cloze-blank">_______</span>`);
     sentenceDisplay.innerHTML = clozeHtml;
@@ -401,7 +415,112 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // -------------------------------------------------------------
-  // TAB 4: ELSA-STYLE IPA PHONETICS & SHADOWING STUDIO
+  // TAB 3.5: SPACED GRAMMAR DRILLS & CORRECTION ENGINE
+  // -------------------------------------------------------------
+  function initGrammarSession() {
+    let card = window.PracticeEngine.currentCard;
+    if (!card || card.card_type !== "GRAMMAR") {
+      card = window.PracticeEngine.startSession("GRAMMAR", "ALL");
+    }
+    renderGrammarCard(card);
+  }
+
+  function renderGrammarCard(card) {
+    const selectEl = document.getElementById("grammar-card-select");
+    const categoryBadge = document.getElementById("grammar-category");
+    const boxBadge = document.getElementById("grammar-box");
+    const ruleTitle = document.getElementById("grammar-rule-title");
+    const tipsList = document.getElementById("grammar-tips-list");
+    const wrongDisplay = document.getElementById("grammar-wrong-display");
+    const userInput = document.getElementById("grammar-user-input");
+    const feedbackBox = document.getElementById("grammar-feedback-box");
+    const answerKeyBox = document.getElementById("grammar-answer-key");
+    const improvedDisplay = document.getElementById("grammar-improved-display");
+    const nextBtn = document.getElementById("btn-next-grammar");
+
+    feedbackBox.style.display = "none";
+    answerKeyBox.style.display = "none";
+    nextBtn.style.display = "none";
+    userInput.value = "";
+
+    if (!card) {
+      ruleTitle.textContent = "🎉 All Grammar Drills complete!";
+      wrongDisplay.textContent = "No more grammar rules due for review.";
+      tipsList.innerHTML = "<li>Great job keeping your grammar error log clear!</li>";
+      return;
+    }
+
+    if (selectEl) selectEl.value = card.id;
+    categoryBadge.textContent = card.grammar_category || "Grammar Rule";
+    boxBadge.textContent = `Box ${card.box_level}`;
+    ruleTitle.textContent = card.rule_title || card.word;
+    wrongDisplay.textContent = `"${card.original_wrong || ""}"`;
+
+    tipsList.innerHTML = "";
+    (card.grammar_tips || ["Focus on correct prepositions and C2 word choices."]).forEach((tip) => {
+      const li = document.createElement("li");
+      li.textContent = tip;
+      tipsList.appendChild(li);
+    });
+
+    improvedDisplay.textContent = `"${card.improved_correct || ""}"`;
+  }
+
+  const grammarSelectEl = document.getElementById("grammar-card-select");
+  if (grammarSelectEl) {
+    grammarSelectEl.addEventListener("change", (e) => {
+      const cardId = e.target.value;
+      const card = window.StorageEngine.getCardById(cardId);
+      if (card) {
+        window.PracticeEngine.currentCard = card;
+        renderGrammarCard(card);
+      }
+    });
+  }
+
+  const resetGrammarBtn = document.getElementById("btn-reset-grammar-card");
+  if (resetGrammarBtn) {
+    resetGrammarBtn.addEventListener("click", () => {
+      const card = window.PracticeEngine.currentCard;
+      if (card) {
+        const updated = window.StorageEngine.resetCardBox(card.id);
+        window.PracticeEngine.currentCard = updated;
+        updateDashboardStats();
+        renderGrammarCard(updated);
+      }
+    });
+  }
+
+  const submitGrammarBtn = document.getElementById("btn-submit-grammar");
+  if (submitGrammarBtn) {
+    submitGrammarBtn.addEventListener("click", () => {
+      const userInput = document.getElementById("grammar-user-input").value;
+      const result = window.PracticeEngine.evaluateGrammarRewrite(userInput);
+
+      const feedbackBox = document.getElementById("grammar-feedback-box");
+      const answerKeyBox = document.getElementById("grammar-answer-key");
+      const nextBtn = document.getElementById("btn-next-grammar");
+
+      feedbackBox.textContent = result.feedback;
+      feedbackBox.className = `feedback-box ${result.isCorrect ? "correct" : "incorrect"}`;
+      feedbackBox.style.display = "block";
+      answerKeyBox.style.display = "block";
+      nextBtn.style.display = "inline-flex";
+
+      updateDashboardStats();
+    });
+  }
+
+  const nextGrammarBtn = document.getElementById("btn-next-grammar");
+  if (nextGrammarBtn) {
+    nextGrammarBtn.addEventListener("click", () => {
+      const card = window.PracticeEngine.nextCard();
+      renderGrammarCard(card);
+    });
+  }
+
+  // -------------------------------------------------------------
+  // TAB 4: SHADOWING STUDIO HANDLERS
   // -------------------------------------------------------------
   function initShadowingStudio() {
     const selectEl = document.getElementById("shadowing-card-select");
@@ -466,7 +585,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // -------------------------------------------------------------
-  // TAB 5: DICTIONARY SYNONYM EXPLORER
+  // TAB 5: SYNONYM EXPLORER HANDLER
   // -------------------------------------------------------------
   document.getElementById("btn-dict-search").addEventListener("click", async () => {
     const word = document.getElementById("dict-search-input").value.trim();
@@ -492,9 +611,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (entry.meanings && entry.meanings[0] && entry.meanings[0].definitions[0]) {
         defEl.textContent = `Definition (${entry.meanings[0].partOfSpeech}): ${entry.meanings[0].definitions[0].definition}`;
       }
-    } else {
-      phoneticsEl.textContent = "";
-      defEl.textContent = "Standard dictionary entry not found.";
     }
 
     const synonyms = await window.AppServices.fetchSynonyms(word);
@@ -528,7 +644,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     phraseEl.textContent = word;
     ipaEl.textContent = card.ipa || "";
-    defEl.textContent = `📖 Definition: ${card.definition || "Added to Word Bank & Leitner Box 1"}`;
+    defEl.textContent = `📖 Definition: ${card.definition || "Added to deck"}`;
     sentenceEl.textContent = `"${sampleSentence}"`;
 
     banner.style.display = "block";
@@ -536,114 +652,60 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // -------------------------------------------------------------
-  // TAB 6: INGESTION HUB HANDLERS (V2 1-CLICK WORD BANK & CLIPPINGS)
+  // TAB 6: INGESTION HUB HANDLERS (AUTO-DETECT LOG & ALEXANDRIA CORPUS)
   // -------------------------------------------------------------
-  document.getElementById("btn-ingest-nyt").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-nyt");
-    const text = document.getElementById("ingest-nyt-text").value;
-    const phrase = document.getElementById("ingest-nyt-phrase").value;
+  const syncLogBtn = document.getElementById("btn-sync-feedback-log");
+  const logFileInput = document.getElementById("feedback-log-file-input");
 
-    if (!text || !phrase) {
-      alert("Please fill in both the sentence excerpt and the target phrase.");
-      return;
-    }
+  if (syncLogBtn && logFileInput) {
+    syncLogBtn.addEventListener("click", () => logFileInput.click());
+    logFileInput.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
 
-    btn.disabled = true;
-    btn.textContent = "⏳ Ingesting Word & Enrichment...";
+      syncLogBtn.disabled = true;
+      syncLogBtn.textContent = "⏳ Reading & Syncing Log...";
 
-    const card = await window.IngestionEngine.ingestNYTClipping(text, phrase);
-    if (card) {
-      showIngestionSuccessBanner(card);
-      document.getElementById("ingest-nyt-text").value = "";
-      document.getElementById("ingest-nyt-phrase").value = "";
-      updateDashboardStats();
-      renderDashboardCards();
-      populateDropdowns();
-    }
+      try {
+        const text = await file.text();
+        const result = await window.IngestionEngine.syncFeedbackLog(text);
+        alert(`✅ Sync Complete!\nTotal entries parsed: ${result.totalParsed}\nNew cards added: ${result.added.length}\nAlready existing (skipped): ${result.skipped.length}`);
+        updateDashboardStats();
+        renderDashboardCards();
+        populateDropdowns();
+      } catch (err) {
+        alert("❌ Log Sync Error: " + err.message);
+      } finally {
+        syncLogBtn.disabled = false;
+        syncLogBtn.textContent = "📄 Select & Sync Log File";
+      }
+    });
+  }
 
-    btn.disabled = false;
-    btn.textContent = "Ingest NYT Card";
-  });
+  const importAlexandriaBtn = document.getElementById("btn-import-alexandria");
+  const alexandriaFileInput = document.getElementById("alexandria-corpus-file-input");
 
-  document.getElementById("btn-ingest-movie").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-movie");
-    const text = document.getElementById("ingest-movie-text").value;
-    const phrase = document.getElementById("ingest-movie-phrase").value;
-    const title = document.getElementById("ingest-movie-title").value || "Movie Script";
+  if (importAlexandriaBtn && alexandriaFileInput) {
+    importAlexandriaBtn.addEventListener("click", () => alexandriaFileInput.click());
+    alexandriaFileInput.addEventListener("change", async (e) => {
+      const files = e.target.files;
+      if (!files || files.length === 0) return;
 
-    if (!text || !phrase) {
-      alert("Please fill in both the dialogue text and target phrase.");
-      return;
-    }
+      importAlexandriaBtn.disabled = true;
+      importAlexandriaBtn.textContent = "⏳ Processing Corpus Docs...";
 
-    btn.disabled = true;
-
-    const card = await window.IngestionEngine.ingestMovieSubtitle(text, phrase, title);
-    if (card) {
-      showIngestionSuccessBanner(card);
-      document.getElementById("ingest-movie-text").value = "";
-      document.getElementById("ingest-movie-phrase").value = "";
-      updateDashboardStats();
-      renderDashboardCards();
-      populateDropdowns();
-    }
-
-    btn.disabled = false;
-    btn.textContent = "Ingest Movie Card";
-  });
-
-  document.getElementById("btn-ingest-podcast").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-podcast");
-    const text = document.getElementById("ingest-podcast-text").value;
-    const phrase = document.getElementById("ingest-podcast-phrase").value;
-    const name = document.getElementById("ingest-podcast-name").value || "Podcast";
-
-    if (!text || !phrase) {
-      alert("Please fill in both the podcast transcript snippet and target idiom.");
-      return;
-    }
-
-    btn.disabled = true;
-
-    const card = await window.IngestionEngine.ingestPodcastSnippet(text, phrase, name);
-    if (card) {
-      showIngestionSuccessBanner(card);
-      document.getElementById("ingest-podcast-text").value = "";
-      document.getElementById("ingest-podcast-phrase").value = "";
-      updateDashboardStats();
-      renderDashboardCards();
-      populateDropdowns();
-    }
-
-    btn.disabled = false;
-    btn.textContent = "Ingest Podcast Card";
-  });
-
-  document.getElementById("btn-ingest-drive").addEventListener("click", async () => {
-    const btn = document.getElementById("btn-ingest-drive");
-    const text = document.getElementById("ingest-drive-text").value;
-    const phrase = document.getElementById("ingest-drive-phrase").value;
-
-    if (!text || !phrase) {
-      alert("Please fill in both the journal excerpt and target phrase.");
-      return;
-    }
-
-    btn.disabled = true;
-
-    const card = await window.IngestionEngine.ingestGoogleDriveJournal(text, phrase);
-    if (card) {
-      showIngestionSuccessBanner(card);
-      document.getElementById("ingest-drive-text").value = "";
-      document.getElementById("ingest-drive-phrase").value = "";
-      updateDashboardStats();
-      renderDashboardCards();
-      populateDropdowns();
-    }
-
-    btn.disabled = false;
-    btn.textContent = "Ingest Journal Card";
-  });
+      try {
+        const chunkCount = await window.IngestionEngine.storeAlexandriaCorpus(files);
+        alert(`🎉 Alexandria Corpus Loaded!\nImported ${files.length} markdown file(s)\nGenerated ${chunkCount} technical context chunks into LocalStorage.`);
+        updateAlexandriaStatusDisplay();
+      } catch (err) {
+        alert("❌ Corpus Import Error: " + err.message);
+      } finally {
+        importAlexandriaBtn.disabled = false;
+        importAlexandriaBtn.textContent = "📚 Import Alexandria Docs";
+      }
+    });
+  }
 
   // -------------------------------------------------------------
   // TAB 7: SETTINGS TAB HANDLERS

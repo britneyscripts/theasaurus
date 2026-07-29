@@ -1,30 +1,30 @@
 /**
- * Ingestion Engine for Theasaurus (Project Tea-Saurus ☕🦕)
+ * Ingestion Engine for Theasaurus V2 (Project Tea-Saurus ☕🦕)
  * Handles ingestion workflows for NYT, Movie Subtitles, Podcasts, Google Drive Journals,
- * AI PM Interviews, Song Lyrics, and Error Log entries.
- * Automatically enriches ingested cards with real-time dictionary definitions, IPA phonetics, and C1 synonyms.
- *
- * IMPORTANT (fixes a real bug): every ingest function used to blindly trust that the target
- * phrase you typed actually appeared inside the sentence you pasted, and never checked for
- * duplicates. When those didn't match, it silently created broken cards -- either the Cloze
- * blank had nothing around it (if you only typed the bare word), or the "answer" stayed
- * plainly visible in the sentence (if the word wasn't found so nothing got blanked out), and
- * the same word could pile up as 2-3 separate dashboard cards with no warning. Every ingest
- * path now validates both of those things up front and returns a clear status instead of
- * silently doing the wrong thing.
+ * AI PM Interviews, Song Lyrics, Auto-Detect Error Logs (Vocab & Grammar Rules), and Alexandria Second Brain Corpus.
  */
 
 window.IngestionEngine = {
   /**
-   * Helper to fetch definition and IPA phonetics automatically for ingested target phrase.
+   * Generates a deterministic content hash ID from text content.
    */
+  contentHash: function (str) {
+    let hash = 0;
+    const cleanStr = (str || "").trim().toLowerCase();
+    for (let i = 0; i < cleanStr.length; i++) {
+      const char = cleanStr.charCodeAt(i);
+      hash = (hash << 5) - hash + char;
+      hash |= 0;
+    }
+    return "hash_" + Math.abs(hash).toString(36);
+  },
+
   enrichCardData: async function (targetPhrase, fallbackDefinition) {
     let definition = fallbackDefinition;
     let ipa = "/.../";
     let synonyms = [];
 
     try {
-      // 1. Fetch Free Dictionary API entry
       const dictEntry = await window.AppServices.fetchDictionaryEntry(targetPhrase);
       if (dictEntry) {
         ipa = dictEntry.phonetic || (dictEntry.phonetics && dictEntry.phonetics[0] ? dictEntry.phonetics[0].text : ipa);
@@ -32,8 +32,6 @@ window.IngestionEngine = {
           definition = dictEntry.meanings[0].definitions[0].definition;
         }
       }
-
-      // 2. Fetch Datamuse C1 synonyms
       synonyms = await window.AppServices.fetchSynonyms(targetPhrase);
     } catch (e) {
       console.warn("Auto-enrichment error during ingestion:", e);
@@ -42,22 +40,13 @@ window.IngestionEngine = {
     return { definition, ipa, synonyms };
   },
 
-  /**
-   * Finds an existing card with the exact same target phrase (trimmed, case-insensitive),
-   * regardless of which pillar/category it's in. Used to stop accidental duplicate cards.
-   */
   _findDuplicate: function (targetPhrase) {
     const normalized = (targetPhrase || "").trim().toLowerCase();
     if (!normalized) return null;
     const cards = window.StorageEngine.getCards();
-    return cards.find((c) => (c.target_phrase || "").trim().toLowerCase() === normalized) || null;
+    return cards.find((c) => (c.word || c.target_phrase || "").trim().toLowerCase() === normalized) || null;
   },
 
-  /**
-   * Builds a cloze template by blanking the target phrase out of the raw text.
-   * Returns null (instead of guessing) if the target phrase isn't actually present --
-   * that's the case that used to silently produce a broken/unblanked card.
-   */
   _buildCloze: function (rawText, targetPhrase) {
     const escaped = targetPhrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const regex = new RegExp(escaped, "i");
@@ -65,22 +54,11 @@ window.IngestionEngine = {
     return rawText.replace(regex, "{target}");
   },
 
-  /**
-   * Rejects cloze templates that are just the bare target word with nothing else around it
-   * (e.g. pasting "decouple" as both the sentence AND the target phrase). Without real
-   * sentence context, Cloze mode has nothing to show except an empty blank -- this is the
-   * "word appears standalone" bug.
-   */
   _hasEnoughContext: function (clozeTemplate) {
     const remainder = clozeTemplate.replace("{target}", "").replace(/[^a-zA-Z0-9]/g, "");
     return remainder.length >= 8;
   },
 
-  /**
-   * Shared ingestion path used by every "paste a sentence + target phrase" form.
-   * Returns { status, card, message }:
-   *   status: "ADDED" | "DUPLICATE" | "MISSING_TARGET_IN_TEXT" | "INVALID_INPUT"
-   */
   _ingestGeneric: async function ({ rawText, targetPhrase, category, fallbackDefinition, tags }) {
     const cleanTarget = (targetPhrase || "").trim();
     const cleanText = (rawText || "").trim();
@@ -103,37 +81,28 @@ window.IngestionEngine = {
       return {
         status: "MISSING_TARGET_IN_TEXT",
         card: null,
-        message: `Your sentence doesn't contain "${cleanTarget}" word-for-word. Cloze mode works by blanking that exact text out of the sentence you paste, so it has to appear in there -- edit the sentence (or the target phrase) and try again.`
-      };
-    }
-
-    if (!this._hasEnoughContext(clozeTemplate)) {
-      return {
-        status: "NO_SENTENCE_CONTEXT",
-        card: null,
-        message: `"${cleanTarget}" needs to be inside a real sentence, not just the bare word by itself. Cloze mode needs surrounding context to make a fill-in-the-blank exercise -- paste the full sentence it came from, not just the target word.`
+        message: `Your sentence doesn't contain "${cleanTarget}" word-for-word.`
       };
     }
 
     const enriched = await this.enrichCardData(cleanTarget, fallbackDefinition);
 
     const card = window.StorageEngine.addCard({
+      word: cleanTarget,
       target_phrase: cleanTarget,
       category,
+      card_type: "VOCAB",
       definition: enriched.definition,
       ipa: enriched.ipa,
       c1_synonyms: enriched.synonyms,
-      cloze_template: clozeTemplate,
-      context_sentence: cleanText,
+      sentences: [{ text: cleanText, source: "user_ingest" }],
+      personal_context: cleanText,
       tags
     });
 
     return { status: "ADDED", card, message: `"${cleanTarget}" added to your deck.` };
   },
 
-  /**
-   * Processes raw NYT article excerpt and generates a structured Cloze card with auto-fetched definition.
-   */
   ingestNYTClipping: function (rawText, targetPhrase) {
     return this._ingestGeneric({
       rawText,
@@ -144,9 +113,6 @@ window.IngestionEngine = {
     });
   },
 
-  /**
-   * Processes movie subtitle line or script snippet.
-   */
   ingestMovieSubtitle: function (rawText, targetPhrase, movieTitle = "Movie Script") {
     return this._ingestGeneric({
       rawText,
@@ -157,9 +123,6 @@ window.IngestionEngine = {
     });
   },
 
-  /**
-   * Processes podcast transcript snippet.
-   */
   ingestPodcastSnippet: function (rawText, targetPhrase, podcastName = "Podcast Transcript") {
     return this._ingestGeneric({
       rawText,
@@ -170,9 +133,6 @@ window.IngestionEngine = {
     });
   },
 
-  /**
-   * Processes Google Drive Journal entry or pasted document text.
-   */
   ingestGoogleDriveJournal: function (rawText, targetPhrase) {
     return this._ingestGeneric({
       rawText,
@@ -183,9 +143,6 @@ window.IngestionEngine = {
     });
   },
 
-  /**
-   * Processes an AI PM technical interview scenario snippet (Pillar 3).
-   */
   ingestAIPMInterview: function (rawText, targetPhrase) {
     return this._ingestGeneric({
       rawText,
@@ -196,9 +153,6 @@ window.IngestionEngine = {
     });
   },
 
-  /**
-   * Processes a curated song lyric line (Pillar 5).
-   */
   ingestSongLyric: function (rawText, targetPhrase, songTitle = "Song") {
     return this._ingestGeneric({
       rawText,
@@ -210,69 +164,8 @@ window.IngestionEngine = {
   },
 
   /**
-   * Manually adds a single Personal Error Log entry (Pillar 6) -- a lighter-weight
-   * alternative to bulk-syncing the whole 28_english_learning_feedback.md file below.
-   */
-  ingestErrorLogManual: async function (incorrectText, correctedText, targetPhrase) {
-    const cleanTarget = (targetPhrase || "").trim();
-    const cleanWrong = (incorrectText || "").trim();
-    const cleanCorrected = (correctedText || "").trim();
-
-    if (!cleanWrong || !cleanCorrected || !cleanTarget) {
-      return { status: "INVALID_INPUT", card: null, message: "Please fill in the incorrect text, corrected sentence, and target phrase." };
-    }
-
-    const duplicate = this._findDuplicate(cleanTarget);
-    if (duplicate) {
-      return {
-        status: "DUPLICATE",
-        card: duplicate,
-        message: `"${cleanTarget}" is already in your deck (${duplicate.category}, Box ${duplicate.box_level}) -- skipped so you don't get a duplicate card.`
-      };
-    }
-
-    const clozeTemplate = this._buildCloze(cleanCorrected, cleanTarget);
-    if (!clozeTemplate) {
-      return {
-        status: "MISSING_TARGET_IN_TEXT",
-        card: null,
-        message: `Your corrected sentence doesn't contain "${cleanTarget}" word-for-word -- fix the sentence or the target phrase so Cloze mode has something to blank out.`
-      };
-    }
-
-    if (!this._hasEnoughContext(clozeTemplate)) {
-      return {
-        status: "NO_SENTENCE_CONTEXT",
-        card: null,
-        message: `The corrected sentence needs real context around "${cleanTarget}", not just the bare word -- write out the full corrected sentence.`
-      };
-    }
-
-    const enriched = await this.enrichCardData(cleanTarget, `Personal correction: "${cleanWrong}" -> "${cleanCorrected}"`);
-
-    const card = window.StorageEngine.addCard({
-      target_phrase: cleanTarget,
-      category: "Personal Error Log",
-      definition: enriched.definition,
-      ipa: enriched.ipa,
-      c1_synonyms: enriched.synonyms,
-      cloze_template: clozeTemplate,
-      context_sentence: cleanCorrected,
-      soft_hedging_contrast: cleanWrong,
-      executive_directness: cleanCorrected,
-      tags: ["Feedback Log", "Manual Entry"]
-    });
-
-    return { status: "ADDED", card, message: `"${cleanTarget}" added to your deck.` };
-  },
-
-  /**
-   * Parses 28_english_learning_feedback.md's structure into card data (does not touch storage).
-   * Expected block shape, repeated under "### N. Title" headings:
-   *   * ❌ **Label:** *"wrong text"*
-   *   * ✅ **Label:** *"correct text with **bolded target term(s)**"*
-   * Blocks that don't match this shape, or where the bolded target term doesn't actually
-   * appear in the corrected sentence, are skipped rather than turned into a broken card.
+   * Dual-Format Auto-Detect Importer for Markdown Error Logs (Vocab + Grammar Rules).
+   * Generates collision-proof content-hash IDs (`source_id = hash(text)`).
    */
   parseFeedbackLogMarkdown: function (text) {
     const results = [];
@@ -282,69 +175,150 @@ window.IngestionEngine = {
     const blocks = normalized.split(/\n###\s+/).slice(1);
 
     blocks.forEach((block) => {
-      const headingMatch = block.match(/^(\d+)\.\s*(.+)/);
-      if (!headingMatch) return;
-      const sectionNumber = headingMatch[1];
-      const title = headingMatch[2].trim();
+      const headingMatch = block.match(/^(\d+)?\.\s*(.+)/);
+      const title = headingMatch ? headingMatch[2].split("\n")[0].trim() : "Log Rule";
 
+      // 1. Check if block matches GRAMMAR Rule format
+      const origMatch = block.match(/\*\*Original:\*\*\s*\*"([^"]+)"\*/i) || block.match(/❌\s*\*\*Original:\*\*\s*\*"([^"]+)"\*/i);
+      const impMatch = block.match(/\*\*Improved:\*\*\s*\*"([^"]+)"\*/i) || block.match(/✅\s*\*\*Improved:\*\*\s*\*"([^"]+)"\*/i);
+
+      if (origMatch && impMatch) {
+        const origWrong = origMatch[1].trim();
+        const impCorrect = impMatch[1].trim();
+
+        // Extract Grammar Tips
+        const tips = [];
+        const tipsBlock = block.match(/\*\*Grammar Tip\(s\):\*\*\s*([\s\S]*?)(?=\n\n|\n#|$)/i);
+        if (tipsBlock) {
+          const lines = tipsBlock[1].split("\n");
+          lines.forEach(l => {
+            const cleanLine = l.replace(/^[*-\d\.\s]+/, "").trim();
+            if (cleanLine) tips.push(cleanLine);
+          });
+        }
+
+        // Infer Grammar Category
+        let gCategory = "Prepositions";
+        if (/agreement|plural|singular/i.test(block)) gCategory = "Agreement";
+        else if (/article|the|a\s|an\s/i.test(block)) gCategory = "Articles";
+        else if (/verb|gerund|infinitive/i.test(block)) gCategory = "Verb Forms & Gerunds";
+        else if (/word choice|collocation|false friend/i.test(block)) gCategory = "Word Choice/Collocations";
+
+        const hashId = "grammar_" + this.contentHash(origWrong + impCorrect);
+
+        results.push({
+          id: hashId,
+          card_type: "GRAMMAR",
+          word: title,
+          target_phrase: title,
+          rule_title: title,
+          original_wrong: origWrong,
+          improved_correct: impCorrect,
+          grammar_tips: tips.length > 0 ? tips : ["Focus on natural C2 phrasing and correct syntax."],
+          grammar_category: gCategory,
+          category: "Grammar Drills",
+          sentences: [{ text: impCorrect, source: "log_import" }],
+          tags: ["Grammar", gCategory, title]
+        });
+        return;
+      }
+
+      // 2. Check if block matches VOCAB Correction format (❌ / ✅)
       const wrongMatch = block.match(/❌[^\n]*?\*"([^"]+)"\*/);
       const rightMatch = block.match(/✅[^\n]*?\*"([^"]+)"\*/);
-      if (!wrongMatch || !rightMatch) return; // skip entries that don't match the expected format
 
-      const wrongText = wrongMatch[1].trim();
-      const rightRaw = rightMatch[1].trim();
+      if (wrongMatch && rightMatch) {
+        const wrongText = wrongMatch[1].trim();
+        const rightRaw = rightMatch[1].trim();
 
-      const boldMatch = rightRaw.match(/\*\*(.*?)\*\*/);
-      const targetPhrase = (boldMatch ? boldMatch[1] : rightRaw).trim();
-      const cleanSentence = rightRaw.replace(/\*\*/g, "");
+        const boldMatch = rightRaw.match(/\*\*(.*?)\*\*/);
+        const targetPhrase = (boldMatch ? boldMatch[1] : rightRaw).trim();
+        const cleanSentence = rightRaw.replace(/\*\*/g, "");
 
-      const clozeTemplate = this._buildCloze(cleanSentence, targetPhrase);
-      if (!clozeTemplate || !this._hasEnoughContext(clozeTemplate)) return; // no usable sentence context -- skip rather than fake it
+        const hashId = "vocab_" + this.contentHash(targetPhrase + cleanSentence);
 
-      results.push({
-        source_id: `feedback_${sectionNumber}`,
-        target_phrase: targetPhrase,
-        category: "Personal Error Log",
-        definition: `Personal correction log: ${title}`,
-        cloze_template: clozeTemplate,
-        context_sentence: cleanSentence,
-        soft_hedging_contrast: wrongText,
-        executive_directness: cleanSentence,
-        tags: ["Feedback Log", "Personal Error Log", title]
-      });
+        results.push({
+          id: hashId,
+          card_type: "VOCAB",
+          word: targetPhrase,
+          target_phrase: targetPhrase,
+          category: "Personal Error Log",
+          definition: `Personal correction log: ${title}`,
+          personal_context: cleanSentence,
+          sentences: [{ text: cleanSentence, source: "log_import" }],
+          soft_hedging_contrast: wrongText,
+          executive_directness: cleanSentence,
+          tags: ["Feedback Log", "Personal Error Log", title]
+        });
+      }
     });
 
     return results;
   },
 
-  /**
-   * Syncs 28_english_learning_feedback.md content into the Leitner deck. Browsers can't
-   * silently read arbitrary local files (security sandboxing), so this takes text already
-   * read via a user-initiated <input type="file"> picker -- see app.js. Safe to re-run:
-   * entries already imported (matched by source_id, or by an exact existing target phrase)
-   * are skipped, not duplicated.
-   */
   syncFeedbackLog: async function (text) {
     const parsed = this.parseFeedbackLogMarkdown(text);
     const added = [];
     const skipped = [];
 
+    const existingCards = window.StorageEngine.getCards();
+    const existingIds = new Set(existingCards.map(c => c.id));
+    const existingWords = new Set(existingCards.map(c => (c.word || c.target_phrase || "").toLowerCase()));
+
     for (const item of parsed) {
-      const alreadyImported = window.StorageEngine.cardExistsBySourceId(item.source_id);
-      const duplicatePhrase = this._findDuplicate(item.target_phrase);
-      if (alreadyImported || duplicatePhrase) {
-        skipped.push(item.target_phrase);
+      const isDuplicateId = existingIds.has(item.id);
+      const isDuplicateWord = existingWords.has((item.word || "").toLowerCase());
+
+      if (isDuplicateId || isDuplicateWord) {
+        skipped.push(item.word);
         continue;
       }
-      const enriched = await this.enrichCardData(item.target_phrase, item.definition);
-      const card = window.StorageEngine.addCard({
-        ...item,
-        ipa: enriched.ipa,
-        c1_synonyms: enriched.synonyms
-      });
+
+      const card = window.StorageEngine.addCard(item);
       added.push(card);
     }
 
     return { added, skipped, totalParsed: parsed.length };
+  },
+
+  /**
+   * Stores multi-file text chunks from Alexandria docs into localStorage.alexandria_context_corpus
+   */
+  storeAlexandriaCorpus: async function (fileList) {
+    const corpusChunks = [];
+
+    for (let i = 0; i < fileList.length; i++) {
+      const file = fileList[i];
+      try {
+        const text = await file.text();
+        // Split into 2-3 paragraph text chunks
+        const chunks = text.split(/\n\s*\n/).filter(c => c.trim().length >= 40 && c.trim().length <= 600);
+        chunks.forEach(chunk => {
+          corpusChunks.push({
+            fileName: file.name,
+            text: chunk.trim()
+          });
+        });
+      } catch (e) {
+        console.warn("Failed to read file:", file.name, e);
+      }
+    }
+
+    localStorage.setItem("alexandria_context_corpus", JSON.stringify(corpusChunks));
+    return corpusChunks.length;
+  },
+
+  getRandomAlexandriaContext: function () {
+    try {
+      const raw = localStorage.getItem("alexandria_context_corpus");
+      if (raw) {
+        const chunks = JSON.parse(raw);
+        if (chunks.length > 0) {
+          const rand = Math.floor(Math.random() * chunks.length);
+          return chunks[rand].text;
+        }
+      }
+    } catch (e) {}
+    return null;
   }
 };
